@@ -69,7 +69,7 @@ export function rewriteShareLine(rewrite: RewriteShare | null | undefined): stri
   const share = rewrite.share;
   if (typeof share !== 'number' || !Number.isFinite(share) || share < 0 || share > 1) return null;
   const pct = Math.round(share * 100);
-  return `${share < 0.5 ? 'Only ' : ''}${pct}% of strategists rewrote this race.`;
+  return `${pct < 50 ? 'Only ' : ''}${pct}% of strategists rewrote this race.`;
 }
 
 /** All three stars on the race (the hidden objective shows from then on, spec §6). */
@@ -92,6 +92,15 @@ export function erasShareLine(
   const head = `LastStint Eras: ${raceName(raceId)}${legend ? ' (Legend)' : ''}`;
   const tail = result ? ` ${starGlyphs(result.stars)} ${Math.round(result.accuracy)}%` : '';
   return `${head}${tail} ${squares}`.trimEnd();
+}
+
+/**
+ * The attempt's accuracy as shown beside the ★2 threshold: to a tenth, but rounded down when it
+ * is short of the threshold, so 79.96 against 80 reads 79.9%, not the 80% it didn't reach.
+ */
+export function shownAccuracy(accuracy: number, threshold: number): string {
+  if (accuracy >= threshold) return accuracyText(accuracy);
+  return `${Math.min(Math.floor(accuracy * 10 + 1e-9) / 10, threshold - 0.1)}%`;
 }
 
 /** The three stars, each earned or not; a star new on this race pops in, labelled "New". */
@@ -223,12 +232,14 @@ export function EraResultsPanel({
                 Accuracy
               </dt>
               <dd className="m-0">
-                <span className="mono text-[22px] font-bold">{accuracyText(result.accuracy)}</span>
+                <span className="mono text-[22px] font-bold">
+                  {shownAccuracy(result.accuracy, threshold)}
+                </span>
                 <span className="block text-[12px] text-[var(--ink)]">
                   ★2 needs {threshold}:{' '}
                   {result.accuracy >= threshold
                     ? 'reached'
-                    : `${accuracyText(threshold - result.accuracy)} short`}
+                    : `${Math.max(0.1, Math.ceil((threshold - result.accuracy) * 10 - 1e-9) / 10)}% short`}
                 </span>
               </dd>
             </div>

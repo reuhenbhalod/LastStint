@@ -16,7 +16,7 @@ import {
 } from '../game/plans.js';
 import type { GameState } from '../state/machine.js';
 import { HeadsetIcon } from './Icons.js';
-import { PlanEditor, twoCompounds } from './PlanEditor.js';
+import { PlanEditor, stopsShort, twoCompounds } from './PlanEditor.js';
 import { PlanStrip } from './PlanStrip.js';
 
 export function PlanCard({
@@ -54,7 +54,11 @@ export function PlanCard({
   build.current = onBuild;
   const own = plan.own;
   // A refuelling race: every stop's fuel fill picked too (the sim refuses a plan without).
-  const legal = !!draft && twoCompounds(car, draft, model.rules) && !fillsMissing(model, draft);
+  const legal =
+    !!draft &&
+    twoCompounds(car, draft, model.rules) &&
+    stopsShort(car, draft, model.rules) === 0 &&
+    !fillsMissing(model, draft);
   useEffect(() => {
     if (!draft || !legal || (own && samePlan(own, draft))) return;
     const id = setTimeout(() => build.current(draft), 350);

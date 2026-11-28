@@ -3,9 +3,8 @@
 
 import type { RaceState } from '@laststint/sim';
 import { surname } from '../data/names.js';
-import { tyreName } from '../game/choices.js';
 import type { PitEvent } from '../game/raceLog.js';
-import { TyreBadge } from './TyreBadge.js';
+import { TyreBadge, useTyreName } from './TyreBadge.js';
 
 export function PitCard({
   stop,
@@ -18,6 +17,7 @@ export function PitCard({
   userSide: string;
   rival: string;
 }) {
+  const nameOf = useTyreName();
   const you = stop.code === userSide;
   const other = race.cars[you ? rival : userSide];
   const otherCode = you ? rival : userSide;
@@ -28,7 +28,7 @@ export function PitCard({
       style={{ borderColor: you ? 'var(--you)' : 'var(--rival)' }}
     >
       <span className="disp shrink-0 text-[12px] leading-none">
-        {surname(stop.code)} boxes · {tyreName(stop.compound)}
+        {surname(stop.code)} boxes · {nameOf(stop.compound)}
       </span>
       <span className="mono truncate text-[#CFD7D3]">
         {stop.cost !== null ? `${stop.cost.toFixed(1)}s · ` : ''}P{stop.from} → P{stop.to}

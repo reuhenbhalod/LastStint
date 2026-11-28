@@ -14,11 +14,10 @@ import {
   gapText,
   shownGap,
 } from '../eras/difficulty/information.js';
-import { tyreName } from '../game/choices.js';
 import { FUEL_SHORT, fuelReading, liftText, marginText } from '../game/fuel.js';
 import type { LapEvents } from '../game/raceLog.js';
 import { Bar, Panel, Stat, Stats } from './Panel.js';
-import { TyreBadge } from './TyreBadge.js';
+import { TyreBadge, useTyreName } from './TyreBadge.js';
 
 const lapClock = (s: number) => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, '0')}`;
 const secs = (s: number) => `${Math.abs(s).toFixed(2)}s`;
@@ -39,6 +38,7 @@ export function CarStats({
   /** What the Eras information level shows (everything, otherwise). */
   info?: InformationView;
 }) {
+  const nameOf = useTyreName();
   const me = race.cars[userSide];
   const them = race.cars[rival];
   if (!me || me.retired) {
@@ -79,7 +79,7 @@ export function CarStats({
         <div className="flex items-center justify-between gap-2">
           <span className="flex items-center gap-2 text-[13px] font-semibold">
             <TyreBadge compound={me.compound} age={me.tyreAge} />
-            {tyreName(me.compound)}
+            {nameOf(me.compound)}
           </span>
           <span className="mono text-[12px] font-semibold" style={{ color: tone }}>
             {left > 0 ? `${left} laps to the drop-off` : 'Past the drop-off'}

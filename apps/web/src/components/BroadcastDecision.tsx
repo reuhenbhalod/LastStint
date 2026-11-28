@@ -22,16 +22,10 @@ import {
   tyreAgeText,
 } from '../eras/difficulty/information.js';
 import { briefFor } from '../game/brief.js';
-import { choicesFor, tyreLabel, tyreName } from '../game/choices.js';
+import { choicesFor, tyreLabel } from '../game/choices.js';
 import { type Fact, modeFacts, tyreOutlooks } from '../game/guide.js';
-
-const LETTER: Record<string, string> = {
-  SOFT: 'S',
-  MEDIUM: 'M',
-  HARD: 'H',
-  INTERMEDIATE: 'I',
-  WET: 'W',
-};
+import { TyreLetter, useTyreName } from './TyreBadge.js';
+import { answerKey } from './answerKey.js';
 
 export function BroadcastDecision({
   moment,
@@ -50,6 +44,7 @@ export function BroadcastDecision({
   /** The Eras decision timer, shown by the tag. */
   timer?: ReactNode;
 }) {
+  const nameOf = useTyreName();
   const board = useRaceEra().prompts === 'board';
   const brief = briefFor(moment, race, model);
   const c = choicesFor(moment);
@@ -59,7 +54,7 @@ export function BroadcastDecision({
   // The top-level buttons, with Box in the stop options' place, each with its facts.
   const me = race.cars[model.userSide];
   const oldTyres = me
-    ? `${me.tyreAge}-lap-old ${tyreName(me.compound).toLowerCase()}`
+    ? `${me.tyreAge}-lap-old ${nameOf(me.compound).toLowerCase()}`
     : 'current set';
   const tyre = me ? model.compounds[me.compound] : undefined;
   const worn = !!me && !!tyre && me.tyreWear >= tyreLife(tyre);
@@ -93,7 +88,7 @@ export function BroadcastDecision({
     const only = b.tyres.length === 1 ? b.tyres[0] : null;
     top.splice(c.boxIndex + i, 0, {
       id: `box-${b.key}`,
-      label: only ? `${b.label}, ${tyreName(only.compound).toLowerCase()}` : b.label,
+      label: only ? `${b.label}, ${nameOf(only.compound).toLowerCase()}` : b.label,
       note: `${b.key === 'now' ? 'Fresh tyres' : 'One lap, then fresh'}${brief.stop ? ` · −${brief.stop.now.toFixed(0)}s in the pits` : ''}`,
       box: true,
       act: () => (only ? onChoose(only.option.id) : setPicking(b.key)),
@@ -113,9 +108,9 @@ export function BroadcastDecision({
   useEffect(() => first.current?.focus({ preventScroll: true }), [picking]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const n = Number(e.key);
       if (e.key === 'Escape' && picking) setPicking(null);
-      if (!Number.isInteger(n) || n < 1) return;
+      const n = answerKey(e);
+      if (!n) return;
       if (picking)
         tyreOpts[n - 1] && onChoose((tyreOpts[n - 1] as (typeof tyreOpts)[number]).option.id);
       else top[n - 1]?.act();
@@ -130,11 +125,11 @@ export function BroadcastDecision({
       'Gap',
       `${gapText(info, brief.gap)} ${shownGap(info, brief.gap) >= 0 ? `on ${surname(model.rival)}` : `to ${surname(model.rival)}`}`,
     ]);
-  if (brief.us) facts.push(['Tyres', `${tyreName(brief.us.compound)} · ${brief.us.age}`]);
+  if (brief.us) facts.push(['Tyres', `${nameOf(brief.us.compound)} · ${brief.us.age}`]);
   if (brief.rival)
     facts.push([
       surname(brief.rival.code),
-      `${tyreName(brief.rival.compound)} · ${tyreAgeText(info, brief.rival.age, false)}`,
+      `${nameOf(brief.rival.compound)} · ${tyreAgeText(info, brief.rival.age, false)}`,
     ]);
   if (brief.stop) facts.push(['Stop costs', `${Math.round(brief.stop.now)}s`]);
   facts.push(['Laps left', String(brief.lapsLeft)]);
@@ -196,16 +191,14 @@ export function BroadcastDecision({
                   key={t.option.id}
                   ref={i === 0 ? first : undefined}
                   type="button"
-                  aria-label={tyreLabel(t, tyreOpts)}
+                  aria-label={tyreLabel(t, tyreOpts, nameOf)}
                   title={o ? `Good: ${o.good}\nBad: ${o.bad}` : undefined}
                   className="call-opt"
                   onClick={() => onChoose(t.option.id)}
                 >
                   <span className="flex w-full items-center gap-2">
-                    <span className={`tyre ${t.compound}`}>
-                      {LETTER[t.compound] ?? t.compound[0]}
-                    </span>
-                    <span className="label">{tyreLabel(t, tyreOpts)}</span>
+                    <TyreLetter compound={t.compound} />
+                    <span className="label">{tyreLabel(t, tyreOpts, nameOf)}</span>
                     {o?.gain != null && (
                       <span
                         className="mono ml-auto text-[14px] font-bold"

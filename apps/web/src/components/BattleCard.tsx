@@ -13,6 +13,7 @@ import type { BattleTag, QuickCall } from '../game/quickCalls.js';
 import { type LapClock, clockProgress } from '../game/useGame.js';
 import { LINE_COLOR } from '../track/battle.js';
 import { OvertakeIcon } from './Icons.js';
+import { answerKey } from './answerKey.js';
 
 export type BattleStage = 'approach' | 'waiting' | 'move' | 'done';
 
@@ -97,7 +98,8 @@ export function BattleCard({
   useEffect(() => {
     if (chosen) return;
     const onKey = (e: KeyboardEvent) => {
-      const o = call.options[Number(e.key) - 1];
+      const n = answerKey(e);
+      const o = n ? call.options[n - 1] : undefined;
       if (o) onAnswer(o.id);
     };
     window.addEventListener('keydown', onKey);

@@ -8,7 +8,7 @@ import { surname } from '../data/names.js';
 import { chanceOf, fillsMissing, paceLine, remainder, stopsWord, tyres } from '../game/plans.js';
 import type { GameState } from '../state/machine.js';
 import { HeadsetIcon } from './Icons.js';
-import { PlanEditor, twoCompounds } from './PlanEditor.js';
+import { PlanEditor, stopsShort, twoCompounds } from './PlanEditor.js';
 import { PlanStrip } from './PlanStrip.js';
 
 /** The planned stop on the coming lap's next one (the heads-up's lap), if any. */
@@ -71,7 +71,11 @@ export function PlanBar({
   // Editing from the lap after the coming one (its calls are made).
   const editFrom = lap + 1;
   // A refuelling race: every stop's fuel fill picked too (the sim refuses a plan without).
-  const legal = draft ? twoCompounds(me, draft, model.rules) && !fillsMissing(model, draft) : false;
+  const legal = draft
+    ? twoCompounds(me, draft, model.rules) &&
+      stopsShort(me, draft, model.rules) === 0 &&
+      !fillsMissing(model, draft)
+    : false;
   return (
     <section aria-label="Race plan" className="card flex flex-col gap-2">
       <div className="flex flex-wrap items-center justify-between gap-2">

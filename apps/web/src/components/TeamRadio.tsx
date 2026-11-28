@@ -23,9 +23,9 @@ import {
   tyreLabel,
 } from '../eras/raceRules.js';
 import { type FuelFill, refuelReading } from '../eras/refuel.js';
-import { tyreName } from '../game/choices.js';
 import { HeadsetPanel } from './HeadsetPanel.js';
 import { RadioMark } from './Marks.js';
+import { TyreLetter, useTyreName } from './TyreBadge.js';
 
 const LETTER: Record<string, string> = { SOFT: 'S', MEDIUM: 'M', HARD: 'H' };
 
@@ -63,6 +63,7 @@ export function TeamRadio({
   describe: (key: keyof Modes, value: string) => string | null;
   onCall: (call: Call) => void;
 }) {
+  const nameOf = useTyreName();
   // Open on a laptop; one bar on a phone, where the map and the calls come first.
   const [open, setOpen] = useState(true);
   const me = race.cars[userSide];
@@ -106,7 +107,7 @@ export function TeamRadio({
         >
           {boxing && (
             <span className="rounded bg-[var(--box)] px-1.5 py-0.5 font-semibold text-white">
-              Boxing · {tyreName(boxing.compound)}
+              Boxing · {nameOf(boxing.compound)}
             </span>
           )}
           <span className="rounded bg-[var(--card-2)] px-1.5 py-0.5">Pace {me.modes.pace}</span>
@@ -125,10 +126,8 @@ export function TeamRadio({
             <Section title="Pit stop · box">
               {boxing ? (
                 <output className="flex items-center justify-center gap-2 rounded-lg border-2 border-dashed border-[var(--box)] py-2.5 text-[14px] font-bold">
-                  <span className={`tyre ${boxing.compound} bg-[var(--tarmac)]`}>
-                    {LETTER[boxing.compound] ?? boxing.compound[0]}
-                  </span>
-                  {tyreName(boxing.compound)} · {boxing.when}
+                  <TyreLetter compound={boxing.compound} className="bg-[var(--tarmac)]" />
+                  {nameOf(boxing.compound)} · {boxing.when}
                 </output>
               ) : (
                 <>

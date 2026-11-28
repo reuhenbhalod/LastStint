@@ -48,11 +48,11 @@ export function forecast(model: RaceModel, lap: number): Forecast | null {
     const wetter = rank.indexOf(then) > rank.indexOf(now);
     const text = wetter
       ? now === 'dry'
-        ? `Rain in about ${k - 1} laps`
-        : `Rain heavier in about ${k - 1} laps`
+        ? `Rain in about ${laps(k - 1)}`
+        : `Rain heavier in about ${laps(k - 1)}`
       : then === 'dry'
-        ? `Dry line in about ${k - 1} laps`
-        : `Drying in about ${k - 1} laps`;
+        ? `Dry line in about ${laps(k - 1)}`
+        : `Drying in about ${laps(k - 1)}`;
     return { text, sure: confidence(k - 1), trend: wetter ? 'wetter' : 'drier' };
   }
   return {
@@ -77,4 +77,9 @@ export function tyreCosts(
     inter: dryLap * wetPenalty(weather, 'INTERMEDIATE', w),
     wet: dryLap * wetPenalty(weather, 'WET', w),
   };
+}
+
+/** "1 lap", "3 laps". */
+function laps(n: number): string {
+  return `${n} lap${n === 1 ? '' : 's'}`;
 }

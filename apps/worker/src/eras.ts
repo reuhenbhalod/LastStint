@@ -38,6 +38,7 @@ import {
   attemptDifficulty,
   evaluateAttempt,
 } from './erasEval.js';
+import { rankOnBoard } from './erasHistory.js';
 import { withErasOverlay } from './erasOverlay.js';
 import { modelHash } from './hash.js';
 import type { Env } from './index.js';
@@ -537,15 +538,8 @@ async function submitAttempt(c: Ctx, attemptId: string, now: number) {
     await progressRow(db, playerId, attempt.race_id, attempt.legend).first<ProgressRow>(),
   );
   const had = toProgress(before);
-  const standing = await db
-    .prepare(
-      `SELECT count(*) AS total,
-         sum(CASE WHEN best_accuracy > ?3 THEN 1 ELSE 0 END) AS ahead
-       FROM era_progress WHERE race_id = ?1 AND legend = ?2 AND best_accuracy IS NOT NULL
-         AND (${NOT_HIDDEN('player_id')} OR player_id = ?4)`,
-    )
-    .bind(attempt.race_id, attempt.legend, after.bestAccuracy, playerId)
-    .first<{ total: number; ahead: number | null }>();
+  // The place the race board shows (ties go to who reached the accuracy first).
+  const standing = await rankOnBoard(db, attempt.race_id, attempt.legend === 1, playerId);
 
   const response: SubmitResponse = {
     attemptId,
@@ -557,7 +551,7 @@ async function submitAttempt(c: Ctx, attemptId: string, now: number) {
     },
     historyEntry: !!done[1]?.meta.changes,
     progress: after,
-    rank: (standing?.ahead ?? 0) + 1,
+    rank: standing?.rank ?? 1,
     total: standing?.total ?? 0,
   };
   return c.json(response);

@@ -13,7 +13,7 @@ import { RaceScreen } from '../screens/RaceScreen.js';
 import { ResultScreen } from '../screens/ResultScreen.js';
 import { clearRun } from '../state/storage.js';
 import { EraIntro } from './EraIntro.js';
-import { EraProvider, eraDailyOf } from './EraProvider.js';
+import { ERAS_RUN_KEY, EraProvider, eraDailyOf } from './EraProvider.js';
 import type { ErasResultInfo } from './EraResults.js';
 import { type ErasApi, type RaceStats, erasApi } from './api.js';
 import { type EraInfo, type EraRaceInfo, raceName } from './catalog.js';
@@ -21,7 +21,7 @@ import type { ErasRace } from './difficulty/erasRace.js';
 import { timerOn } from './difficulty/settings.js';
 
 /** Where an Eras race in progress is saved, apart from the daily's and the Gauntlet's. */
-export const ERAS_RUN_KEY = 'pitwall:eras-race';
+export { ERAS_RUN_KEY };
 
 /** Couldn't start the race: what went wrong, a retry and the way back. */
 export function RaceStartError({

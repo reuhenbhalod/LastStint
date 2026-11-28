@@ -17,6 +17,7 @@ import { FuelFillChoice } from '../eras/RefuelControls.js';
 import type { FuelFill, RefuelReading } from '../eras/refuel.js';
 import type { QuickCall, QuickOption } from '../game/quickCalls.js';
 import { FlagIcon, HeadsetIcon, OvertakeIcon } from './Icons.js';
+import { answerKey } from './answerKey.js';
 
 /** True if the answer boxes (its order, or one of the orders it also gives). */
 export function answerBoxes(o: QuickOption): boolean {
@@ -66,7 +67,8 @@ export function QuickCallCard({
   }, [ms, read, ownTimer]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const o = call.options[Number(e.key) - 1];
+      const n = answerKey(e);
+      const o = n ? call.options[n - 1] : undefined;
       if (o) answerRef.current(o);
     };
     window.addEventListener('keydown', onKey);
