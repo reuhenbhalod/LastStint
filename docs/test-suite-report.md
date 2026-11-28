@@ -26,17 +26,17 @@ verification: all 396 Daily/Gauntlet runs re-verified and re-graded identically.
 | Gauntlet verdict showed a retired car as placed ("P18") | `screens/Survivor.tsx` `roundFinish` |
 | A refused race deleted the scheduled Daily; the admin page scheduled Gauntlet races as Dailies | `worker/src/admin.ts` |
 | Gauntlet and Eras submit ranks broke ties differently from their boards | `survivor.ts`, `eras.ts` |
+| Sign out, replay the Daily, sign back in: the account was on the board twice. The board and ranks now count an account's first run of the day | `worker/src/db.ts` `FIRST_OF_ACCOUNT` |
+| `/api/players` marked an unverified admin email as admin (the button showed; admin routes refused). The flag is stored at sign-in now | migration 0031 `email_verified`, `index.ts` |
+| Display names differing only in a non-ASCII letter's case ("Élan"/"élan") both passed. Names are folded in the Worker | migration 0031 `name_key`, `players.ts`, `adminPlayers.ts` |
 
 **For the owner (not changed):**
 - The driver's box request offers the only dry compound already run while the two-compound rule
   is owed (a Gauntlet Spain 2019 run ended disqualified). Fixing it changes the frozen
   Daily/Gauntlet radio (`engineerCalls.pool.test.ts`), so it needs the owner's OK.
-- Sign out, replay the Daily, sign back in: the account is on the board twice. Keep the first
-  run or the best?
-- `/api/players` marks an unverified admin email as admin (the button shows; admin routes still
-  refuse). Needs the email's verification stored (a migration).
-- Display names differing only in a non-ASCII letter's case ("Élan"/"élan") both pass (SQLite
-  `lower()` is ASCII-only). Needs a folded-name column (a migration).
+- After migration 0031, existing accounts read as unverified until they next sign in (an admin
+  signs in again to see the Admin button), and a name kept from before with a non-ASCII capital
+  gets its full key at its player's next sign-in.
 - Not confirmed: two Eras sweep runs stalled mid-race under heavy load (europe-1997, france-2004
   Legend); 17 reruns didn't.
 

@@ -1,5 +1,5 @@
-// Found in the bug hunt (Nov 28, docs/test-suite-report.md): the admin day check, and a
-// Gauntlet tie's place matching the board.
+// Found in the bug hunt (Nov 28, docs/test-suite-report.md): the admin day checks, rank ties,
+// one Daily board entry per account, the Admin flag, and display names folded for case.
 
 import { SELF, env } from 'cloudflare:test';
 import { describe, expect, it } from 'vitest';
@@ -82,5 +82,50 @@ describe('gauntlet: the run-over rank matches the board', () => {
     };
     // Before the fix: rank 1; rankOf ignores the board's started_at tie-break ("so the rank matches the board").
     expect(state.rank).toBe(2);
+  });
+});
+
+describe('daily: one run per account per day', () => {
+  it("signing out, replaying the day and signing back in doesn't put the account on the board twice", async () => {
+    await schedule(today());
+    const token = await idToken({ sub: 'google-p', email: 'p@example.com', name: 'P' });
+    // Signed in: the account's player ID is this browser's anonId (ids.a).
+    expect((await signIn(token, ids.a)).status).toBe(200);
+    expect((await profile(token, 'Pit Boss')).status).toBe(200);
+    expect((await submit(ids.a, play('box-soft'))).status).toBe(201);
+    // Sign out (the web makes a fresh anonId), play the same day again: accepted, anonymous.
+    expect((await submit(ids.b, play('stay'))).status).toBe(201);
+    // Sign back in on that browser: its anonId is linked to the account.
+    expect((await signIn(token, ids.b)).status).toBe(200);
+    const board = (await (await get(`/api/daily/${today()}/leaderboard`)).json()) as {
+      entries: Array<{ name: string }>;
+    };
+    // Once linked, only the account's first run of the day counts.
+    expect(board.entries.filter((e) => e.name === 'Pit Boss')).toHaveLength(1);
+  });
+});
+
+describe('players: the Admin flag', () => {
+  it('GET /api/players marks an account admin only with a verified email, as sign-in does', async () => {
+    const token = await idToken({ sub: 'auth0-unverified', email_verified: false });
+    const res = (await (await signIn(token, ids.c)).json()) as { admin: boolean };
+    expect(res.admin).toBe(false);
+    const me = (await (await get(`/api/players/${ids.c}?today=${today()}`)).json()) as {
+      account: { admin: boolean };
+    };
+    // Was true: index.ts checked ADMIN_EMAILS without emailVerified (not stored before 0031).
+    expect(me.account.admin).toBe(false);
+  });
+});
+
+describe('profile: display names are unique ignoring case', () => {
+  it('a name differing only in the case of a non-ASCII letter is taken', async () => {
+    const a = await idToken({ sub: 'google-u1', email: 'u1@example.com' });
+    const b = await idToken({ sub: 'google-u2', email: 'u2@example.com' });
+    await signIn(a, ids.a);
+    await signIn(b, ids.b);
+    expect((await profile(a, 'Élan Vital')).status).toBe(200);
+    // Was 200: SQLite's lower() folds ASCII only (name_key, 0031, folds in the Worker).
+    expect((await profile(b, 'élan vital')).status).toBe(409);
   });
 });

@@ -102,6 +102,20 @@ export interface Standing {
 }
 
 /**
+ * SQL: the run `alias` is its account's first run of the day. A player who signs out, plays
+ * the day again anonymously and signs back in on that browser has two runs linked to one
+ * account; the board counts only the first (the Daily is one run a day). Anonymous runs, not
+ * linked to an account, always count.
+ */
+const FIRST_OF_ACCOUNT = (alias: string) => `NOT EXISTS (
+  SELECT 1 FROM runs r2
+    JOIN player_ids a ON a.anon_id = r2.anon_id
+    JOIN player_ids b ON b.anon_id = ${alias}.anon_id AND b.player_id = a.player_id
+   WHERE r2.date = ${alias}.date AND r2.rowid <> ${alias}.rowid
+     AND (r2.created_at < ${alias}.created_at
+          OR (r2.created_at = ${alias}.created_at AND r2.rowid < ${alias}.rowid)))`;
+
+/**
  * Hidden players (admin) don't count in anyone else's rank or total, so a rank matches the
  * leaderboard; the run's own player always counts, so a hidden player still gets their place.
  */
@@ -110,7 +124,8 @@ export async function standing(db: D1Database, run: RunRow): Promise<Standing> {
     .prepare(
       `WITH counted AS (
          SELECT rowid AS rid, score, mean_probability, finish_position, created_at FROM runs
-         WHERE date = ?1 AND (${NOT_HIDDEN('anon_id')} OR anon_id = ?7))
+         WHERE date = ?1 AND (${NOT_HIDDEN('anon_id')} OR anon_id = ?7)
+           AND (${FIRST_OF_ACCOUNT('runs')} OR id = ?6))
        SELECT
          (SELECT COUNT(*) FROM counted) AS total,
          (SELECT COUNT(*) FROM counted WHERE score < ?2) AS lower,
@@ -140,7 +155,7 @@ export async function leaderboard(
   const { results } = await db
     .prepare(
       `SELECT anon_id, score, ${DISPLAY_NAME('runs.anon_id')} AS name FROM runs
-       WHERE date = ? AND ${NOT_HIDDEN('runs.anon_id')}
+       WHERE date = ? AND ${NOT_HIDDEN('runs.anon_id')} AND ${FIRST_OF_ACCOUNT('runs')}
        ORDER BY score DESC, mean_probability DESC, finish_position, created_at, rowid
        LIMIT ${LEADERBOARD_SIZE}`,
     )

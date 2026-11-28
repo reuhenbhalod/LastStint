@@ -15,6 +15,8 @@ export interface Account {
   favouriteTeam: string;
   /** No display name yet: the game asks for the profile. */
   needsProfile: boolean;
+  /** accountOf only, never sent: the email was verified at the last sign-in (0031). */
+  emailVerified?: boolean;
   /** Sign-in only: the account was created just now (the game shows how to play once). */
   created?: boolean;
 }
@@ -41,7 +43,8 @@ export async function signIn(
   const at = new Date(now).toISOString();
   let player = await db
     .prepare(
-      `SELECT id, name, email, display_name AS displayName, favourite_team AS favouriteTeam
+      `SELECT id, name, email, display_name AS displayName, favourite_team AS favouriteTeam,
+              email_verified AS emailVerified, name_key AS nameKey
        FROM players WHERE account_sub = ?`,
     )
     .bind(who.sub)
@@ -51,7 +54,10 @@ export async function signIn(
       email: string;
       displayName: string;
       favouriteTeam: string;
+      emailVerified?: number;
+      nameKey?: string;
     }>();
+  const verified = who.emailVerified ? 1 : 0;
   const created = !player;
   if (!player) {
     const taken = await db
@@ -61,16 +67,29 @@ export async function signIn(
     const id = taken ? crypto.randomUUID() : anonId;
     await db
       .prepare(
-        'INSERT INTO players (id, account_sub, email, name, created_at) VALUES (?, ?, ?, ?, ?)',
+        `INSERT INTO players (id, account_sub, email, name, created_at, email_verified)
+         VALUES (?, ?, ?, ?, ?, ?)`,
       )
-      .bind(id, who.sub, who.email, who.name, at)
+      .bind(id, who.sub, who.email, who.name, at, verified)
       .run();
     player = { id, name: who.name, email: who.email, displayName: '', favouriteTeam: '' };
-  } else if (player.name !== who.name || player.email !== who.email) {
+  } else if (
+    player.name !== who.name ||
+    player.email !== who.email ||
+    player.emailVerified !== verified
+  ) {
     await db
-      .prepare('UPDATE players SET name = ?, email = ? WHERE id = ?')
-      .bind(who.name, who.email, player.id)
+      .prepare('UPDATE players SET name = ?, email = ?, email_verified = ? WHERE id = ?')
+      .bind(who.name, who.email, verified, player.id)
       .run();
+  }
+  // A name kept from before migration 0031 gets its full key (a clash leaves it as it was).
+  if (player.displayName && player.nameKey !== nameKey(player.displayName)) {
+    await db
+      .prepare('UPDATE players SET name_key = ? WHERE id = ?')
+      .bind(nameKey(player.displayName), player.id)
+      .run()
+      .catch(() => undefined);
   }
   // Link both the browser's ID and the account's own, so the account's first device counts.
   // The browser's anonymous Eras progress moves to the account in the same transaction.
@@ -97,6 +116,14 @@ export async function signIn(
 
 /** A display name: 3-20 letters, digits, spaces, `_`, `-` or `.` (trimmed). */
 export const NAME = /^[\p{L}\p{N} _.-]{3,20}$/u;
+/**
+ * A display name folded for uniqueness (players.name_key, migration 0031): Unicode lower case
+ * after NFC, so "Élan Vital" and "élan vital" are the same name. SQLite's lower() is ASCII-only.
+ */
+export function nameKey(name: string): string {
+  return name.normalize('NFC').toLowerCase();
+}
+
 /** A team name as the game shows it ("Red Bull Racing", "Kick Sauber"). */
 const TEAM = /^[\p{L}\p{N} &.'-]{0,40}$/u;
 
@@ -116,14 +143,19 @@ export async function setProfile(
     throw new ApiError(400, 'bad-name', 'a display name is 3-20 letters, digits or spaces');
   }
   if (!TEAM.test(favouriteTeam)) throw new ApiError(400, 'bad-team');
+  const key = nameKey(displayName);
   const taken = await db
-    .prepare('SELECT 1 FROM players WHERE lower(display_name) = lower(?) AND account_sub != ?')
-    .bind(displayName, who.sub)
+    .prepare(
+      'SELECT 1 FROM players WHERE (name_key = ?1 OR lower(display_name) = lower(?2)) AND account_sub != ?3',
+    )
+    .bind(key, displayName, who.sub)
     .first();
   if (taken) throw new ApiError(409, 'name-taken', `${displayName} is taken`);
   const res = await db
-    .prepare('UPDATE players SET display_name = ?, favourite_team = ? WHERE account_sub = ?')
-    .bind(displayName, favouriteTeam, who.sub)
+    .prepare(
+      'UPDATE players SET display_name = ?, name_key = ?, favourite_team = ? WHERE account_sub = ?',
+    )
+    .bind(displayName, key, favouriteTeam, who.sub)
     .run();
   if (!res.meta.changes) throw new ApiError(404, 'no-account', 'sign in first');
   return { displayName, favouriteTeam };
@@ -134,12 +166,14 @@ export async function accountOf(db: D1Database, anonId: string): Promise<Account
   const row = await db
     .prepare(
       `SELECT p.id AS playerId, p.name, p.email, p.display_name AS displayName,
-              p.favourite_team AS favouriteTeam
+              p.favourite_team AS favouriteTeam, p.email_verified AS emailVerified
        FROM player_ids l JOIN players p ON p.id = l.player_id WHERE l.anon_id = ?`,
     )
     .bind(anonId)
-    .first<Omit<Account, 'needsProfile'>>();
-  return row && { ...row, needsProfile: !row.displayName };
+    .first<Omit<Account, 'needsProfile' | 'emailVerified'> & { emailVerified: number }>();
+  if (!row) return null;
+  const { emailVerified, ...account } = row;
+  return { ...account, needsProfile: !account.displayName, emailVerified: emailVerified === 1 };
 }
 
 /**
