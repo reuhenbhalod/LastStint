@@ -589,12 +589,16 @@ export class GameSession {
     }
     this.engine.answer(moment, optionId);
     this.dispatch({ type: 'RESOLVE', momentId: moment.id, decisions: this.engine.decisions });
-    // Staying out when the plan boxes this lap: the answer stands, the planned stop goes.
+    // Staying out when the plan boxes this lap: the answer stands, the planned stop goes. Only
+    // when the call offered a stop: an answer to a pace or battle call leaves the plan alone.
     const active = this.state.plan.active;
     const option = moment.options.find((o) => o.id === optionId);
+    const pits = (o?: (typeof moment.options)[number]) =>
+      !!o?.decisions.some((d) => d.kind === 'pit');
     if (
       active?.stops.some((s) => s.lap === moment.lap) &&
-      !option?.decisions.some((d) => d.kind === 'pit')
+      moment.options.some(pits) &&
+      !pits(option)
     ) {
       this.setPlan({ ...this.state.plan, active: dropNear(active, moment.lap, 0), live: null });
     }
