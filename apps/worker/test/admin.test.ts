@@ -87,13 +87,13 @@ describe('admin controls', () => {
 
     // Set one day to a race; a stale pin is re-pinned.
     const day = today; // the daily is served for today
-    expect((await admin('/api/admin/day', { date: day, raceId: 'canada-2022' })).status).toBe(200);
+    expect((await admin('/api/admin/day', { date: day, raceId: 'russia-2021' })).status).toBe(200);
     await env.DB.prepare("UPDATE daily SET model_hash = 'old' WHERE date = ?").bind(day).run();
     let { days } = (await (await admin('/api/admin/schedule')).json()) as {
       days: Array<{ date: string; raceId: string; current: boolean }>;
     };
     expect(days.find((d) => d.date === day)).toMatchObject({
-      raceId: 'canada-2022',
+      raceId: 'russia-2021',
       current: false,
     });
     const pinned = (await (await admin('/api/admin/repin', {})).json()) as { repinned: string[] };
@@ -105,7 +105,7 @@ describe('admin controls', () => {
     const daily = (await (await SELF.fetch(`https://api.test/api/daily?date=${day}`)).json()) as {
       raceId: string;
     };
-    expect(daily.raceId).toBe('canada-2022');
+    expect(daily.raceId).toBe('russia-2021');
   });
 
   it('refuses races that are not playable, and clears your own runs', async () => {

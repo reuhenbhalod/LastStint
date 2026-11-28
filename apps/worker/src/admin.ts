@@ -109,7 +109,7 @@ export async function schedule(db: D1Database, from: string, to: string) {
 async function dailyRace(raceId: string) {
   const race = DAILY_POOL.includes(raceId) ? await getRace(raceId) : undefined;
   if (!race || race.model.decisionMoments.length === 0) {
-    throw new ApiError(400, 'bad-race', `${raceId} is not a playable Daily race`);
+    throw new ApiError(400, 'bad-race', `${raceId} is not a playable race`);
   }
   return race;
 }

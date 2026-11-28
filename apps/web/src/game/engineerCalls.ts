@@ -528,23 +528,15 @@ export function flavourBattle(call: QuickCall, kind: CornerKind): QuickCall {
   };
 }
 
-/**
- * The softest tyre that lasts to the flag (or the hardest), for a box call. While the car still
- * owes the two-compound rule, only a dry compound it hasn't run yet: a stop on the same compound
- * would leave it owing the rule (another stop, or disqualified at the flag).
- */
-export function lastingCompound(race: RaceState, model: RaceModel): string {
+/** The softest tyre that lasts to the flag (or the hardest), for a box call. */
+function lastingCompound(race: RaceState, model: RaceModel): string {
   // A wet race: the tyre for the track (inters, wets in a downpour) while it's wet.
   const w = model.weather ? wetnessOn(model.weather.wetness, race.lap + 1) : 0;
   if (model.weather && w >= 0.12) return w >= 0.6 && model.compounds.WET ? 'WET' : 'INTERMEDIATE';
   const left = model.race.laps - race.lap;
-  const me = race.cars[model.userSide];
-  const owing = !!me && !ruleSatisfied(me, model.rules);
-  const dry = Object.entries(model.compounds)
+  const byGrip = Object.entries(model.compounds)
     .filter(([c]) => !isWetTyre(c))
     .sort((a, b) => a[1].offset - b[1].offset);
-  const fresh = owing ? dry.filter(([c]) => !me.compoundsUsed.includes(c)) : dry;
-  const byGrip = fresh.length > 0 ? fresh : dry;
   const lasts = byGrip.find(([, c]) => tyreLife(c) >= left);
   const pick = (lasts ?? byGrip.at(-1))?.[0] ?? race.cars[model.userSide]?.compound ?? 'HARD';
   // No tyre changes (2005): the stop keeps the dry set.

@@ -714,12 +714,13 @@ export function Survivor() {
  * car that didn't finish reads "out" (as the Daily result checks `finishers`), not a place.
  */
 export function roundFinish(
-  result: { order: string[]; finishers: string[] },
+  result: { order: string[]; finishers?: string[] },
   userSide: string,
   rival: string,
 ): string {
+  const finished = result.finishers ?? result.order;
   const at = (code: string) =>
-    result.finishers.includes(code) && result.order.includes(code)
+    finished.includes(code) && result.order.includes(code)
       ? `P${result.order.indexOf(code) + 1}`
       : 'out';
   return `${userSide} ${at(userSide)}, ${rival} ${at(rival)}`;
