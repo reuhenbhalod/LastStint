@@ -101,6 +101,24 @@ describe('POST /api/auth/google + GET /api/players/:anonId', () => {
     expect((await signIn(await idToken({}), 'not-a-uuid')).status).toBe(400);
   });
 
+  it('unlocks all of Eras for an admin at sign-in, and for nobody else', async () => {
+    const unlocked = async (id: string) =>
+      (
+        await env.DB.prepare('SELECT eras_unlocked FROM players WHERE id = ?')
+          .bind(id)
+          .first<{ eras_unlocked: number }>()
+      )?.eras_unlocked;
+    await signIn(await idToken({}), ids.a);
+    expect(await unlocked(ids.a)).toBe(0);
+    // An unverified admin email is no admin.
+    const claims = { sub: 'admin-sub', email: 'admin@example.com' };
+    await signIn(await idToken({ ...claims, email_verified: false }), ids.b);
+    expect(await unlocked(ids.b)).toBe(0);
+    const res = await signIn(await idToken({ ...claims, email_verified: true }), ids.b);
+    expect(await res.json()).toMatchObject({ playerId: ids.b, admin: true });
+    expect(await unlocked(ids.b)).toBe(1);
+  });
+
   it('makes the first browser the account, and a second browser adopts it', async () => {
     const first = await signIn(await idToken({}), ids.a);
     expect(first.status).toBe(200);

@@ -27,7 +27,7 @@
 // content update keeps every attempt on the board (decided Nov 7).
 
 import type { Context, Hono } from 'hono';
-import { erasTestMode, getErasRace, hasRewrite, playerOf } from './eras.js';
+import { erasOpenForAnon, getErasRace, hasRewrite, playerOf } from './eras.js';
 import type { Env } from './index.js';
 import { displayName } from './names.js';
 import { DISPLAY_NAME, NOT_HIDDEN } from './players.js';
@@ -477,7 +477,8 @@ export async function rankOnBoard(
 
 // ---- endpoints ----------------------------------------------------------------------------
 
-/** The race, if this mode shows it: every Eras race on test, published and released in production. */
+/** The race, if this mode shows it: every Eras race on test (and to a player with Eras
+ * unlocked, by the request's `anonId`), published and released in production. */
 async function visibleRace(c: Ctx, raceId: string): Promise<void> {
   if (raceId.length > 64) throw new ApiError(404, 'no-race');
   const row = await c.env.DB.prepare(
@@ -487,7 +488,8 @@ async function visibleRace(c: Ctx, raceId: string): Promise<void> {
     .bind(raceId)
     .first<{ published: number; released_at: string | null }>();
   const released = !!row?.released_at && row.released_at <= new Date().toISOString();
-  if (!row || !(erasTestMode(c.env) || (released && row.published === 1))) {
+  if (row && released && row.published === 1) return;
+  if (!row || !(await erasOpenForAnon(c, c.req.query('anonId')))) {
     throw new ApiError(404, 'no-race');
   }
 }

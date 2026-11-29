@@ -236,6 +236,14 @@ const signInRoute = async (c: Context<{ Bindings: Env }>) => {
   if (!who) throw new ApiError(401, 'bad-credential');
   const account = await signIn(c.env.DB, who, anonId, Date.now());
   const admin = who.emailVerified && adminEmails(c.env).includes(who.email.toLowerCase());
+  // Every admin plays Eras fully unlocked (migration 0031; src/eras.ts erasOpenFor).
+  if (admin) {
+    await c.env.DB.prepare(
+      'UPDATE players SET eras_unlocked = 1 WHERE id = ? AND eras_unlocked = 0',
+    )
+      .bind(account.playerId)
+      .run();
+  }
   return c.json({ ...account, admin });
 };
 app.post('/api/auth', signInRoute);
