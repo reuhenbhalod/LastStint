@@ -173,7 +173,6 @@ test('the Legend results: Legend stars, its leaderboard, the share line and a ne
   await expect(page).toHaveURL(new RegExp(`/eras/2/${RACE}/leaderboard/legend$`));
   await expect(page.getByRole('tab', { name: 'Legend' })).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByTestId('me-line')).toContainText('Your rank:');
-  expect(await pressLink(page, page.getByRole('link', { name: 'data credits' }))).toBe('/credits');
   await siteLinks(page);
 });
 

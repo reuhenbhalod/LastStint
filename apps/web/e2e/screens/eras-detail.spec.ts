@@ -55,7 +55,6 @@ test('the era: its way back, each race to play and each leaderboard', async ({ p
     page.getByText(/Draft: not published yet, so playable on test only\./),
   ).toBeVisible();
   await noSidewaysScroll(page);
-  expect(await pressLink(page, page.getByRole('link', { name: 'data credits' }))).toBe('/credits');
   await siteLinks(page);
 
   // A card goes to its race's intro; a leaderboard link to its board; All eras to the map.

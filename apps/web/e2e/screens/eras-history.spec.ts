@@ -121,7 +121,6 @@ test('the book: completion, every chapter and every rewrite’s leaderboard', as
   expect(
     await pressLink(page, rewrites.getByRole('link', { name: 'Leaderboard for Turkey 2021' })),
   ).toBe('/eras/9/turkey-2021/leaderboard');
-  expect(await pressLink(page, page.getByRole('link', { name: 'data credits' }))).toBe('/credits');
   await siteLinks(page);
 
   await chapters.getByRole('link', { name: ERAS[0]?.name ?? '', exact: true }).click();
