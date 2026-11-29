@@ -9,7 +9,10 @@ import { ADMIN_EMAIL } from './env.js';
 import { closeHowTo, flowOf, idToken, preparePage, useCredential, workerApi } from './helpers.js';
 
 const BANNER = 'Flows: the pit lane closes at noon.';
-/** Day 4 (no runs, in the future): its race changes from Abu Dhabi 2021 to Spain 2020. */
+/**
+ * Day 4 (no runs, in the future): its race changes from Abu Dhabi 2021 to Netherlands 2025 (a
+ * Daily race: Gauntlet races are refused).
+ */
 const EDITED = 3;
 
 async function adminSignIn(page: Page, token: string) {
@@ -56,10 +59,10 @@ test('admin: announcement and schedule edits show in the game', async ({ page, b
     const day = page.getByRole('combobox', { name: `Race on ${dateAt(EDITED)}` });
     await expect(day).toBeEnabled({ timeout: 30_000 });
     const changed = page.waitForResponse((r) => r.url().endsWith('/api/admin/day'));
-    await day.selectOption('spain-2020');
+    await day.selectOption('netherlands-2025');
     expect((await changed).status()).toBe(200);
     await expect(page.getByText(`${dateAt(EDITED)} is now`)).toBeVisible();
-    await expect(row).toContainText('Spain 2020');
+    await expect(row).toContainText('Netherlands 2025');
   });
 
   await test.step('the Worker logged both edits', async () => {
@@ -86,11 +89,11 @@ test('admin: announcement and schedule edits show in the game', async ({ page, b
     await later.goto('/');
     await closeHowTo(later);
     await expect(later.getByText(/^Daily race · lap \d+ of \d+$/)).toBeVisible();
-    // Spain 2020: Verstappen's Red Bull, not Abu Dhabi's Mercedes.
+    // Netherlands 2025: Verstappen's Red Bull, not Abu Dhabi's Mercedes.
     await expect(later.getByRole('button', { name: /Red Bull.*pit wall/ })).toBeVisible();
     const daily = await (await workerApi(dayAt(EDITED))).get(`/api/daily?date=${dateAt(EDITED)}`);
     expect(await daily.json()).toMatchObject({
-      raceId: 'spain-2020',
+      raceId: 'netherlands-2025',
       number: flow.base + EDITED + 1,
     });
     await player.close();
