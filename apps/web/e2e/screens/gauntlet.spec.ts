@@ -38,6 +38,13 @@ const keepRun = (page: Page, id: string) =>
 
 const plan = (page: Page) => page.getByRole('region', { name: 'Race plan' });
 const startRun = (page: Page) => page.getByRole('button', { name: 'Start a run' });
+/** The round's brief (before round 1, or a round come back to before its race): its way in. */
+const startRace = (page: Page) => page.getByRole('button', { name: 'Start the race' });
+/** A new run, through round 1's brief and into its race. */
+const begin = async (page: Page) => {
+  await startRun(page).click();
+  await startRace(page).click();
+};
 const toMenu = (page: Page) => page.getByRole('button', { name: 'Back to the Gauntlet menu' });
 
 const desktop = () => test.info().project.name === 'desktop';
@@ -156,7 +163,7 @@ test.describe('lobby', () => {
 });
 
 test.describe('starting a run', () => {
-  test('busy while the first round is dealt, then straight into the race', async ({ page }) => {
+  test('busy while the first round is dealt, then its brief, then the race', async ({ page }) => {
     const calls = await mockGauntlet(page, {
       start: [{ status: 201, json: runState({ rounds: 0, round: 1 }), delay: 800 }],
     });
@@ -164,6 +171,15 @@ test.describe('starting a run', () => {
     await startRun(page).click();
     const dealing = page.getByRole('button', { name: 'Dealing round 1…' });
     await expect(dealing).toBeDisabled();
+    // Round 1's brief: the race, the takeover, the duel and the job, before anything runs.
+    await expect(page.getByRole('heading', { name: 'Round 1', level: 1 })).toBeVisible();
+    await expect(page.getByText('Your run starts here')).toBeVisible();
+    await expect(page.getByText('Up next · round 1')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Abu Dhabi 2021', level: 2 })).toBeVisible();
+    await expect(page.getByText(/laps to run/)).toBeVisible();
+    await expect(page.getByRole('img', { name: /Round 1's gantry is ahead/ })).toBeVisible();
+    await expect(plan(page)).toHaveCount(0);
+    await startRace(page).click();
     // No race card inside a run: the plan, then the race.
     await expect(plan(page)).toBeVisible();
     expect(calls.starts).toBe(1);
@@ -196,7 +212,7 @@ test.describe('starting a run', () => {
       await expect(startRun(page)).toBeEnabled();
       expect(await savedRun(page)).toBeNull();
     }
-    await startRun(page).click();
+    await begin(page);
     await expect(plan(page)).toBeVisible();
     expect(calls.starts).toBe(5);
   });
@@ -217,7 +233,11 @@ test.describe('a run in progress', () => {
     await expect(startRun(page)).toHaveCount(0);
     await expect(page.getByRole('img', { name: /Round 2's gantry is ahead/ })).toBeVisible();
     expect(calls.states).toEqual(['run-7']);
+    // The round hadn't begun (no race saved), so its brief comes first.
     await back.click();
+    await expect(page.getByRole('heading', { name: 'Round 2', level: 1 })).toBeVisible();
+    await expect(page.getByText('Your run goes on')).toBeVisible();
+    await startRace(page).click();
     await expect(plan(page)).toBeVisible();
     expect(calls.starts).toBe(0);
   });
@@ -240,7 +260,7 @@ test.describe('a run in progress', () => {
     await fastLaps(page, 0.3);
     const calls = await mockGauntlet(page);
     await page.goto('/gauntlet');
-    await startRun(page).click();
+    await begin(page);
     // The player's own plan this time (built from the engineer's pick), once it's graded.
     await plan(page).getByRole('button', { name: 'Build your own' }).click();
     const own = plan(page).getByRole('button', { name: 'Go with your plan' });
@@ -288,7 +308,7 @@ test.describe('the start runs once', () => {
     await fastLaps(page, 0.3, true);
     await mockGauntlet(page);
     await page.goto('/gauntlet');
-    await startRun(page).click();
+    await begin(page);
     await expect(page.getByText('Round 1 · lights out')).toBeVisible();
     await expect(page.getByText('Round 1 wouldn’t start (engine stalled).')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Gauntlet menu' })).toBeVisible();
@@ -302,7 +322,7 @@ test.describe('the start runs once', () => {
     await fastLaps(page, 0.3, true);
     await mockGauntlet(page);
     await page.goto('/gauntlet');
-    await startRun(page).click();
+    await begin(page);
     await page.getByRole('button', { name: 'Gauntlet menu' }).click();
     await expect(page.getByRole('button', { name: 'Back to round 1' })).toBeVisible();
     await expect(startRun(page)).toHaveCount(0);
@@ -314,7 +334,7 @@ test.describe('the start runs once', () => {
       start: [{ status: 201, json: runState({ rounds: 0, round: 1, race: nowhere }) }],
     });
     await page.goto('/gauntlet');
-    await startRun(page).click();
+    await begin(page);
     await expect(page.getByText('no race file nowhere-1999')).toBeVisible();
     await page.getByRole('button', { name: 'Try again' }).click();
     await expect(page.getByText('no race file nowhere-1999')).toBeVisible();
@@ -336,7 +356,7 @@ test.describe('the start runs once', () => {
       start: [{ status: 201, json: runState({ rounds: 0, round: 1, race: SPAIN }) }],
     });
     await page.goto('/gauntlet');
-    await startRun(page).click();
+    await begin(page);
     await expect(page.getByText('Round 1 · lights out')).toBeVisible();
     const again = page.getByRole('button', { name: 'Try again' });
     await expect(again).toBeVisible({ timeout: 10_000 });
@@ -365,7 +385,7 @@ test.describe('rounds', () => {
       ],
     });
     await page.goto('/gauntlet');
-    await startRun(page).click();
+    await begin(page);
     await plan(page)
       .getByRole('button', { name: /Go with plan/ })
       .click();
@@ -431,6 +451,7 @@ test.describe('rounds', () => {
     await keepRun(page, 'run-7');
     await page.goto('/gauntlet');
     await page.getByRole('button', { name: 'Back to round 2' }).click();
+    await startRace(page).click();
     await plan(page)
       .getByRole('button', { name: /Go with plan/ })
       .click();
@@ -456,7 +477,10 @@ test.describe('rounds', () => {
     await expect(page.getByRole('region', { name: 'Gauntlet leaderboard' })).toBeVisible();
     expect(await savedRun(page)).toBeNull();
 
+    // A new run starts on round 1's brief too.
     await page.getByRole('button', { name: 'Start a new run' }).click();
+    await expect(page.getByRole('heading', { name: 'Round 1', level: 1 })).toBeVisible();
+    await startRace(page).click();
     await expect(plan(page)).toBeVisible();
     expect(calls.starts).toBe(1);
     expect(await savedRun(page)).toBe('run-8');
@@ -472,7 +496,7 @@ test.describe('rounds', () => {
       ],
     });
     await page.goto('/gauntlet');
-    await startRun(page).click();
+    await begin(page);
     await plan(page)
       .getByRole('button', { name: /Go with plan/ })
       .click();
@@ -497,7 +521,7 @@ test.describe('rounds', () => {
       ],
     });
     await page.goto('/gauntlet');
-    await startRun(page).click();
+    await begin(page);
     await plan(page)
       .getByRole('button', { name: /Go with plan/ })
       .click();
@@ -529,7 +553,7 @@ test.describe('rounds', () => {
       },
     });
     await page.goto('/gauntlet');
-    await startRun(page).click();
+    await begin(page);
     await plan(page)
       .getByRole('button', { name: /Go with plan/ })
       .click();
@@ -599,7 +623,7 @@ test.describe('race controls', () => {
       rounds: [won(runState({ rounds: 1, round: 2 }), [SPAIN.userSide, SPAIN.rival])],
     });
     await page.goto('/gauntlet');
-    await startRun(page).click();
+    await begin(page);
 
     // The race plan: each card picks, Build your own edits, the engineer's plans go back.
     const card = (id: string) => plan(page).getByRole('button', { name: new RegExp(`^${id} · `) });
@@ -894,7 +918,7 @@ test.describe('race controls', () => {
     await fastLaps(page, 0.1);
     await mockGauntlet(page);
     await page.goto('/gauntlet');
-    await startRun(page).click();
+    await begin(page);
     await plan(page).getByRole('button', { name: 'Go with plan A' }).click();
     // Abu Dhabi 2021's first call: stay out or box, with the tyres behind Box.
     const call = page.getByRole('region', { name: 'Your call' });
@@ -934,7 +958,7 @@ test.describe('race controls', () => {
     await fastLaps(page, 0.15);
     await mockGauntlet(page);
     await page.goto('/gauntlet');
-    await startRun(page).click();
+    await begin(page);
     await plan(page)
       .getByRole('button', { name: /Go with plan/ })
       .click();
