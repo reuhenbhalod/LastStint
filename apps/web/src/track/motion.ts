@@ -435,6 +435,18 @@ export class MapMotion {
     return off === undefined ? null : frac(fraction + off);
   }
 
+  /**
+   * The lap counter as the map shows it: it goes up as the leader crosses the start/finish
+   * line, not at the lap tick (the clock is at the line then, but the leader can be a good part
+   * of a lap either side of it). Null before the first frame.
+   */
+  shownLap(): number | null {
+    const lead = this.standing[0]?.code;
+    const at = lead === undefined ? undefined : this.drawn.get(lead);
+    if (this.lap === null || at === undefined) return null;
+    return this.lap + Math.max(-1, Math.min(1, Math.floor(at + 1e-6)));
+  }
+
   /** Where `code` was last drawn: on screen, and round the lap. */
   xyOf(code: string): [number, number] | undefined {
     return this.xy.get(code);
