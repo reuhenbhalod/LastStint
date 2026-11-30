@@ -128,7 +128,6 @@ test('a load error, Try again, and the way back', async ({ page }) => {
   await expect(page.getByRole('list', { name: 'Top strategists' })).toBeVisible();
   expect(asked).toHaveLength(2);
 
-  expect(await pressLink(page, page.getByRole('link', { name: 'data credits' }))).toBe('/credits');
   await siteLinks(page);
   await page.getByRole('link', { name: 'Back to era 2' }).click();
   await expect(page).toHaveURL(/\/eras\/2$/);

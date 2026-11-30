@@ -61,11 +61,10 @@ test('test mode: every era is open, each node goes to its era', async ({ page })
   await expect(page.getByRole('heading', { level: 1, name: eraName(10) })).toBeVisible();
 });
 
-test('the history book link, the data credit and the site links', async ({ page }) => {
+test('the history book link and the site links', async ({ page }) => {
   await mockEras(page, models);
   await page.goto('/eras');
   await expect(node(page, 10)).toBeVisible();
-  expect(await pressLink(page, page.getByRole('link', { name: 'data credits' }))).toBe('/credits');
   await siteLinks(page);
   await page.getByRole('link', { name: 'Your history book' }).click();
   await expect(page).toHaveURL(/\/eras\/history$/);

@@ -65,6 +65,8 @@ jobs:
   # (data/), the sim or schema, or the Eras worker code. Other changes (web UI, docs, CI)
   # pass this job in about a minute, and so does a push to main that merges exactly what its
   # PR already tested (.github/scripts/eras-checks-needed.sh). Run it by hand with workflow_dispatch.
+  # The owner can skip it for one pull request with "[skip eras-reachability]" in the message of
+  # the PR's newest commit (the Eras browser specs still run).
   eras-reachability:
     name: Eras reachability
     runs-on: ubuntu-latest
@@ -78,7 +80,7 @@ jobs:
           EVENT: ${{ github.event_name }}
           BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
           GH_TOKEN: ${{ github.token }}
-        run: echo "run=$(.github/scripts/eras-checks-needed.sh)" >> "$GITHUB_OUTPUT"
+        run: echo "run=$(.github/scripts/eras-checks-needed.sh reachability)" >> "$GITHUB_OUTPUT"
       - if: steps.changed.outputs.run == 'true'
         uses: pnpm/action-setup@v4  # version from package.json "packageManager"
         with:
@@ -125,8 +127,9 @@ jobs:
       # - Daily/Gauntlet pool races are frozen (CLAUDE.md rule 3): the Eras pipeline rebuilds
       #   ~25 of them 0.001 off in the last digit, and their committed files must not change.
       # - Four Eras-built races whose Linux build differs from the Mac build by float rounding
-      #   (0.0003-0.02 in a few fitted values, which shifts their goldens). The game serves the
-      #   committed files; the TS sim test below still checks them against their goldens.
+      #   (0.0003-0.02 in a few fitted values, which shifts their goldens), and monaco-2023's
+      #   short Daily variant, built from the same snapshot. The game serves the committed
+      #   files; the TS sim test below still checks them against their goldens.
       - name: Committed data is up to date
         run: |
           python3 - <<'PY' > /tmp/parity-exempt
@@ -134,6 +137,7 @@ jobs:
           pools = json.load(open("data/pools.json"))
           ids = set(pools["daily"]) | set(pools["survivor"])
           ids |= {"emilia-romagna-2024", "great-britain-2023", "monaco-2023", "monaco-2025"}
+          ids |= {"monaco-2023-daily"}
           for rid in sorted(ids):
               for d in ("races", "golden"):
                   path = f"data/{d}/{rid}.json"

@@ -43,7 +43,9 @@ test('survivor: start a run, win round 1, get round 2', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Gauntlet' })).toBeVisible();
   await expect(page.getByText('No runs yet')).toBeVisible();
   await page.getByRole('button', { name: /Start a run/ }).click();
-  // Straight into the race: no race card inside a run.
+  // Round 1's brief, then straight into the race: no race card inside a run.
+  await expect(page.getByText(/laps to run/)).toBeVisible();
+  await page.getByRole('button', { name: 'Start the race' }).click();
   await expect(page.getByRole('button', { name: /Go with plan/ })).toBeVisible();
   // Out to the menu and back: a live run offers only the way back, not a new run.
   await page.getByRole('button', { name: 'Back to the Gauntlet menu' }).click();
