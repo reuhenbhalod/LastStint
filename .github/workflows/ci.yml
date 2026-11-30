@@ -184,7 +184,11 @@ jobs:
         run: pnpm --filter @laststint/web e2e
         env:
           E2E_COVERAGE: '1'
+      # Without the Eras specs the records are incomplete (Eras controls, and race-screen controls
+      # only an Eras spec presses, would count as never pressed), so the guard runs only on a
+      # full run. A skipped run is one whose Eras code is unchanged or was guarded on its PR.
       - name: Every control is pressed by a test
+        if: env.E2E_SKIP_ERAS != '1'
         run: pnpm --filter @laststint/web coverage:guard
       - name: Control coverage report
         if: always()
