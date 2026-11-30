@@ -15,7 +15,7 @@ export interface Account {
   favouriteTeam: string;
   /** No display name yet: the game asks for the profile. */
   needsProfile: boolean;
-  /** accountOf only, never sent: the email was verified at the last sign-in (0031). */
+  /** accountOf only, never sent: the email was verified at the last sign-in (0032). */
   emailVerified?: boolean;
   /** Sign-in only: the account was created just now (the game shows how to play once). */
   created?: boolean;
@@ -83,7 +83,7 @@ export async function signIn(
       .bind(who.name, who.email, verified, player.id)
       .run();
   }
-  // A name kept from before migration 0031 gets its full key (a clash leaves it as it was).
+  // A name kept from before migration 0032 gets its full key (a clash leaves it as it was).
   if (player.displayName && player.nameKey !== nameKey(player.displayName)) {
     await db
       .prepare('UPDATE players SET name_key = ? WHERE id = ?')
@@ -117,7 +117,7 @@ export async function signIn(
 /** A display name: 3-20 letters, digits, spaces, `_`, `-` or `.` (trimmed). */
 export const NAME = /^[\p{L}\p{N} _.-]{3,20}$/u;
 /**
- * A display name folded for uniqueness (players.name_key, migration 0031): Unicode lower case
+ * A display name folded for uniqueness (players.name_key, migration 0032): Unicode lower case
  * after NFC, so "Élan Vital" and "élan vital" are the same name. SQLite's lower() is ASCII-only.
  */
 export function nameKey(name: string): string {

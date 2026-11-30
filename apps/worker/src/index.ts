@@ -274,7 +274,7 @@ app.get('/api/players/:anonId', async (c) => {
     accountOf(c.env.DB, anonId),
     playedDates(c.env.DB, anonId),
   ]);
-  // As sign-in: a verified email on the ADMIN_EMAILS list (migration 0031 keeps the flag).
+  // As sign-in: a verified email on the ADMIN_EMAILS list (migration 0032 keeps the flag).
   const admin =
     !!account && account.emailVerified && adminEmails(c.env).includes(account.email.toLowerCase());
   const { emailVerified: _, ...shown } = account ?? { emailVerified: false };

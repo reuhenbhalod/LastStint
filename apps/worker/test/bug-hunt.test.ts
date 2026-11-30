@@ -113,7 +113,7 @@ describe('players: the Admin flag', () => {
     const me = (await (await get(`/api/players/${ids.c}?today=${today()}`)).json()) as {
       account: { admin: boolean };
     };
-    // Was true: index.ts checked ADMIN_EMAILS without emailVerified (not stored before 0031).
+    // Was true: index.ts checked ADMIN_EMAILS without emailVerified (not stored before 0032).
     expect(me.account.admin).toBe(false);
   });
 });
@@ -125,7 +125,7 @@ describe('profile: display names are unique ignoring case', () => {
     await signIn(a, ids.a);
     await signIn(b, ids.b);
     expect((await profile(a, 'Élan Vital')).status).toBe(200);
-    // Was 200: SQLite's lower() folds ASCII only (name_key, 0031, folds in the Worker).
+    // Was 200: SQLite's lower() folds ASCII only (name_key, 0032, folds in the Worker).
     expect((await profile(b, 'élan vital')).status).toBe(409);
   });
 });
