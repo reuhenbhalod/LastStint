@@ -113,7 +113,7 @@ describe('httpErasApi', () => {
 
   it("GET a race's community stats, and refuses a bad race id", async () => {
     const stats = { raceId: 'abu-dhabi-2021' } as unknown as RaceStats;
-    const r = recorder({ '/api/eras/races/abu-dhabi-2021/stats': stats });
+    const r = recorder({ [`/api/eras/races/abu-dhabi-2021/stats?anonId=${PLAYER}`]: stats });
     const api = createHttpErasApi(r.deps);
     expect(await api.raceStats('abu-dhabi-2021')).toBe(stats);
     await expect(api.raceStats('../x')).rejects.toThrow(RangeError);

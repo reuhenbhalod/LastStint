@@ -495,6 +495,55 @@ describe('GET /api/eras/races/:raceId/model', () => {
     expect((await model('test', 'spain-2020')).status).toBe(404);
   });
 
+  it('an account with Eras unlocked gets it all in production; nobody else does', async () => {
+    // players.eras_unlocked (migration 0031): an admin's account, set at sign-in.
+    await env.DB.prepare(
+      `INSERT INTO players (id, account_sub, email, name, created_at, eras_unlocked)
+       VALUES (?, 'sub-b', 'b@example.com', 'B', ?, 1)`,
+    )
+      .bind(ids.b, PAST)
+      .run();
+    // Nothing released or published: the map and an era read as on test, for this player only.
+    const mine = await eras('production', ids.b);
+    expect(mine.testMode).toBe(true);
+    expect(mine.eras.every((e) => e.released)).toBe(true);
+    const theirs = await eras('production', ids.a);
+    expect(theirs.testMode).toBe(false);
+    expect(theirs.eras.some((e) => e.released)).toBe(false);
+    expect((await json<Detail>(await era('production', 3, ids.b))).races).toHaveLength(10);
+    expect((await json<Detail>(await era('production', 3, ids.a))).races).toHaveLength(0);
+
+    // An unreleased era's Draft race starts, Legend too, in an era locked by stars.
+    expect((await start('production', 'hungary-2022', false, ids.a)).status).toBe(403);
+    expect((await start('production', 'hungary-2022', true, ids.b)).status).toBe(201);
+    const locked = (await racesOf(3))[0] as string;
+    const res = await start('production', locked, false, ids.b);
+    expect(res.status).toBe(201);
+    // Its race file is served in the player's name only, and never from a shared cache.
+    const { modelUrl } = await json<Attempt>(res);
+    expect(modelUrl).toContain(`&anonId=${ids.b}`);
+    const path = modelUrl.replace('https://api.test', '');
+    const file = await call('production', path);
+    expect(file.status).toBe(200);
+    expect(file.headers.get('Cache-Control')).toBe('private, no-store');
+    expect((await call('production', path.replace(ids.b, ids.a))).status).toBe(404);
+    expect((await call('production', path.replace(/&anonId=.*/, ''))).status).toBe(404);
+    // The race's board and stats too.
+    const board = `/api/eras/races/${locked}/leaderboard?legend=false`;
+    expect((await call('production', `${board}&anonId=${ids.b}`)).status).toBe(200);
+    expect((await call('production', `${board}&anonId=${ids.a}`)).status).toBe(404);
+    expect(
+      (await call('production', `/api/eras/races/${locked}/stats?anonId=${ids.b}`)).status,
+    ).toBe(200);
+    expect((await call('production', `/api/eras/races/${locked}/stats`)).status).toBe(404);
+
+    // A released, published race's link stays the shared one.
+    await release(10);
+    await publish('hungary-2022');
+    const open = await json<Attempt>(await start('production', 'hungary-2022', false, ids.b));
+    expect(open.modelUrl).not.toContain('anonId');
+  });
+
   it("an Eras-only race isn't on the public race route, so a Draft can't leak there", async () => {
     expect((await SELF.fetch('https://api.test/api/races/hungary-2022')).status).toBe(404);
     // A race shared with Daily stays served there, as before.

@@ -1,7 +1,9 @@
 // Survivor mode (docs/survivor-spec.md): races back to back from the survivor pool until the
 // first loss. The server deals each race and its seed and verifies each finished race; this
-// screen runs the mode: the lobby (rules, Start, the leaderboards), each race (straight into the
-// race screen), the result and the next race's brief between races, and the run's end. A run
+// screen runs the mode: the lobby (rules, Start, the leaderboards), the first race's brief, each
+// race (straight into the race screen), the result and the next race's brief between races, and
+// the run's end. Every race is briefed before it starts: round 1 on its own page (Brief), later
+// rounds beside the result of the one before (Between). A run
 // in progress is kept (its id here, the race in its own save slot): leaving a race for the menu,
 // or a refresh, lands on the lobby with only a way back to it, never a new run.
 
@@ -18,7 +20,7 @@ import { goalOf } from '../game/goal.js';
 import { useTeamTheme } from '../game/teamTheme.js';
 import { useGame } from '../game/useGame.js';
 import { Straight, type StraightState } from '../gauntlet/Straight.js';
-import { clearRun } from '../state/storage.js';
+import { clearRun, loadRun } from '../state/storage.js';
 import { RaceScreen } from './RaceScreen.js';
 
 const RUN_KEY = 'pitwall:survivor-run';
@@ -313,8 +315,8 @@ function RoundRace({
     sendRef.current();
   }, []);
 
-  // No race card in a run: the straight already briefed the round, so the race starts as soon
-  // as it has loaded. Started once; if it hasn't gone (an error, a slow load), a button does it.
+  // No race card in a run: the straight already briefed the round (Brief or Between), so the
+  // race starts as soon as it has loaded. Started once; if it hasn't gone (an error, a slow load), a button does it.
   const phase = game.state?.phase;
   const startRef = useRef(game.start);
   startRef.current = game.start;
@@ -403,6 +405,48 @@ function RoundRace({
       model={game.model}
       onFinished={finished}
       onHome={onHome}
+    />
+  );
+}
+
+/** The brief before a race that no result leads into: round 1 of a run, or a round come back
+ * to before its race began. The same race brief as between rounds, and the way into the race. */
+function Brief({ run, onGo }: { run: SurvivorState; onGo: () => void }) {
+  const model = useRaceName(run.current?.raceId);
+  const round = run.current?.round ?? run.rounds + 1;
+  return (
+    <Floodlit
+      next={round}
+      state="idle"
+      label={`Your car waits on the floodlit straight. Round ${round}'s gantry is ahead, its lamps amber.`}
+      left={
+        <div className={PANEL}>
+          <p className={`${EYEBROW} text-[var(--fl-amber)]`}>
+            {round === 1 ? 'Your run starts here' : 'Your run goes on'}
+          </p>
+          <h1 className="fl-display m-0 text-[80px] leading-[0.85]">Round {round}</h1>
+          <p className="m-0 text-[16px] leading-relaxed text-[#E4DFD5]">
+            Do the job on the card and you drive under the gantry to round {round + 1}. Miss it and
+            the run ends{run.rounds > 0 ? ` at ${run.rounds}` : ''}.
+          </p>
+          <p className="m-0 text-[14px] text-[#A9B0C6]">
+            You pick a race plan first, then make the big calls as they come.
+          </p>
+        </div>
+      }
+      right={
+        <div className={PANEL}>
+          <p className={`${EYEBROW} text-[var(--fl-amber)]`}>Up next · round {round}</p>
+          {model ? (
+            <RaceBrief model={model} />
+          ) : (
+            <h2 className="fl-display m-0 text-[40px] leading-[0.95]">Round {round}</h2>
+          )}
+          <button type="button" onClick={onGo} className={GO}>
+            Start the race
+          </button>
+        </div>
+      }
     />
   );
 }
@@ -623,7 +667,9 @@ function RaceName({ id }: { id: string }) {
 
 export function Survivor() {
   const [run, setRun] = useState<SurvivorState | null>(null);
-  const [view, setView] = useState<'loading' | 'lobby' | 'race' | 'between' | 'over'>('loading');
+  const [view, setView] = useState<'loading' | 'lobby' | 'brief' | 'race' | 'between' | 'over'>(
+    'loading',
+  );
   const [finish, setFinish] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -666,7 +712,8 @@ export function Survivor() {
       saveRunId(s.runId);
       setRun(s);
       setFinish('');
-      setView('race');
+      setView('brief');
+      window.scrollTo(0, 0);
     } catch (e) {
       setError(errorText(e));
     } finally {
@@ -696,9 +743,11 @@ export function Survivor() {
             busy={busy}
             error={error}
             live={run?.status === 'live' && run.current ? run : null}
-            onResume={() => setView('race')}
+            // Back into a race under way; a round not yet begun gets its brief first.
+            onResume={() => setView(loadRun(RACE_KEY) ? 'race' : 'brief')}
           />
         )}
+        {view === 'brief' && run?.current && <Brief run={run} onGo={() => setView('race')} />}
         {view === 'between' && run && (
           <Between run={run} finish={finish} onNext={() => setView('race')} />
         )}

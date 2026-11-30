@@ -24,6 +24,7 @@ import {
   racesOfEra,
 } from './catalog.js';
 import { type EraDetailState, loadEraDetail } from './eraDetailState.js';
+import { EraScene } from './eraMapArt.js';
 import { type EraMapState, loadEraMap } from './eraMapState.js';
 import {
   type HistoryState,
@@ -45,23 +46,38 @@ function Shell({ children, backdrop }: { children: ReactNode; backdrop?: string 
       <Header />
       <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-6 px-4 py-8 sm:px-6">
         {children}
-        <DataCredit />
       </main>
       <Disclaimer />
     </div>
   );
 }
 
-/** The data sources' credit (their licences ask for it), on every Eras screen. */
-export function DataCredit() {
+/**
+ * The way back up a level, in the map's style: a chunky arrow in a round node and the place it
+ * goes to on a pill, with the map's dark outline and hard shadow. The arrow leans back on hover.
+ */
+function BackArrow({ href, children }: { href: string; children: ReactNode }) {
   return (
-    <p className="m-0 mt-auto pt-4 text-[13px] text-[var(--muted)]">
-      Race data from the TUM f1-timing-database, Jolpica-F1, F1DB and others:{' '}
-      <a href="/credits" className="underline underline-offset-2 hover:text-[var(--ink)]">
-        data credits
-      </a>
-      .
-    </p>
+    <a
+      href={href}
+      className="era-back group flex items-center gap-1.5 self-start rounded-full border-2 border-[#1c1b29] bg-[var(--card)] py-0.5 pl-0.5 pr-3 text-[var(--ink)] shadow-[0_3px_0_#1c1b29] hover:bg-[var(--card-2)] focus-visible:outline-3 focus-visible:outline-offset-4 focus-visible:outline-[var(--flag)] active:translate-y-[2px] active:shadow-[0_1px_0_#1c1b29]"
+    >
+      <span
+        aria-hidden="true"
+        className="grid h-6 w-6 place-items-center rounded-full border-2 border-[#1c1b29] bg-[var(--flag)] transition-transform duration-150 group-hover:-translate-x-0.5 motion-reduce:transition-none motion-reduce:group-hover:translate-x-0"
+      >
+        <svg width={15} height={15} viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+          <path
+            d="M11 3.5 2.5 12l8.5 8.5v-5H21a1 1 0 0 0 1-1v-5a1 1 0 0 0-1-1H11z"
+            fill="#fffdf5"
+            stroke="#1c1b29"
+            strokeWidth={2.4}
+            strokeLinejoin="round"
+          />
+        </svg>
+      </span>
+      <span className="disp text-[13px] leading-none">{children}</span>
+    </a>
   );
 }
 
@@ -144,15 +160,31 @@ export function EraDetailScreen({
 
   return (
     <Shell backdrop={racesOfEra(era.id)[0]?.raceId}>
-      <a href="/eras" className="text-[13px] text-[var(--muted)] underline hover:text-[var(--ink)]">
-        All eras
-      </a>
-      <p className="eyebrow m-0 !text-[var(--box-ink)]">
-        Era {era.id} · {era.years}
-      </p>
-      <h1 className="disp wide m-0 break-words text-[40px] leading-[0.95] sm:text-[60px]">
-        {era.name}
-      </h1>
+      <BackArrow href="/eras">All eras</BackArrow>
+      {/* The era's own scene from the map, with its node and name over it. */}
+      <header className="relative overflow-hidden rounded-2xl border-4 border-[#1c1b29] shadow-[0_6px_0_rgba(0,0,0,0.4)]">
+        <EraScene eraId={era.id} />
+        <span
+          aria-hidden="true"
+          className="absolute inset-0 bg-gradient-to-t from-[rgba(14,18,20,0.94)] via-[rgba(14,18,20,0.45)] to-transparent"
+        />
+        <div className="relative flex min-h-[220px] items-end gap-3 p-4 sm:min-h-[260px] sm:gap-4 sm:p-5">
+          <span
+            aria-hidden="true"
+            className="grid h-[64px] w-[64px] shrink-0 place-items-center rounded-full border-4 border-[#1c1b29] bg-[var(--you)] text-[var(--you-ink)] shadow-[0_5px_0_#1c1b29] sm:h-[84px] sm:w-[84px]"
+          >
+            <span className="disp wide text-[26px] leading-none sm:text-[34px]">{era.id}</span>
+          </span>
+          <div className="flex min-w-0 flex-col gap-1.5">
+            <p className="eyebrow m-0 self-start rounded-full border-2 border-[#1c1b29] bg-[var(--paper)] px-2.5 py-0.5 !text-[var(--flag)]">
+              Era {era.id} · {era.years}
+            </p>
+            <h1 className="disp wide m-0 break-words text-[34px] leading-[0.95] [text-shadow:0_3px_0_#1c1b29] sm:text-[60px]">
+              {era.name}
+            </h1>
+          </div>
+        </div>
+      </header>
       <EraDetailBody era={era} state={state} legend={legend} onLegend={setLegend} onRetry={retry} />
     </Shell>
   );
@@ -186,9 +218,7 @@ export function HistoryBookScreen({
 
   return (
     <Shell>
-      <a href="/eras" className="text-[13px] text-[var(--muted)] underline hover:text-[var(--ink)]">
-        All eras
-      </a>
+      <BackArrow href="/eras">All eras</BackArrow>
       <HistoryBookCover>
         <HistoryBookBody state={state} onRetry={retry} />
       </HistoryBookCover>
@@ -240,12 +270,7 @@ export function RaceLeaderboardScreen({
 
   return (
     <Shell backdrop={race.raceId}>
-      <a
-        href={`/eras/${era.id}`}
-        className="text-[13px] text-[var(--muted)] underline hover:text-[var(--ink)]"
-      >
-        Back to era {era.id}
-      </a>
+      <BackArrow href={`/eras/${era.id}`}>Back to era {era.id}</BackArrow>
       <p className="eyebrow m-0 !text-[var(--box-ink)]">
         Era {era.id} · Race {race.position} · Leaderboard
       </p>

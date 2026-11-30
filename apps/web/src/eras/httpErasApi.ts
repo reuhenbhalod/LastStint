@@ -64,7 +64,7 @@ export function createHttpErasApi(deps: HttpErasApiDeps = {}): ErasApi & ErasHis
 
     raceStats: (raceId: string): Promise<RaceStats> => {
       if (!RACE_ID.test(raceId)) return badRace(raceId);
-      return get<RaceStats>(`/api/eras/races/${raceId}/stats`);
+      return get<RaceStats>(`/api/eras/races/${raceId}/stats?anonId=${who()}`);
     },
 
     leaderboard: (raceId: string, legend: boolean): Promise<EraLeaderboard> => {

@@ -25,11 +25,12 @@ describe('Eras screens', () => {
     expect(html).toContain('href="/eras/history"');
   });
 
-  it('links the data credits from every Eras screen', () => {
+  it('credits the data through the site footer alone, on every Eras screen', () => {
     for (const path of ['/eras', '/eras/2', '/eras/history', '/eras/12']) {
       const html = render(path);
       expect(html, path).toContain('href="/credits"');
-      expect(html, path).toContain('data credits</a>');
+      expect(html, path).not.toContain('data credits');
+      expect(html, path).not.toContain('Race data from');
     }
   });
 
@@ -271,8 +272,11 @@ describe('Era detail', () => {
     expect(onTest).toContain('Draft: not published yet, so playable on test only.');
     const inProduction = renderDetail(ERA10, detailReady(erasResponse(false), eraDetail(10)));
     expect(inProduction).not.toContain('Draft:');
-    expect(inProduction).toContain('Reconstructed: rebuilt from race reports');
-    expect(inProduction).toContain('Hidden objective: a new challenge');
+    // The footnote explained Reconstructed and the hidden objective until Nov 29; it's gone.
+    for (const html of [onTest, inProduction]) {
+      expect(html).not.toContain('Reconstructed: rebuilt from race reports');
+      expect(html).not.toContain('Hidden objective: a new challenge');
+    }
   });
 
   it('offers Legend only once the era is Cleared, with its progress shown apart', () => {

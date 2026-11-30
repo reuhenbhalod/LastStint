@@ -271,6 +271,31 @@ export async function playerOf(db: D1Database, value: unknown): Promise<string> 
   return linked?.player_id ?? value;
 }
 
+/**
+ * Whether Eras is fully open to this player, as the test site serves it: on test, or an account
+ * with `players.eras_unlocked` set (migration 0031; every admin gets it at sign-in). Every era
+ * and race is then listed and playable, unreleased, Draft, locked or not.
+ */
+export async function erasOpenFor(
+  env: Pick<Env, 'ERAS_TEST_MODE'>,
+  db: D1Database,
+  playerId: string,
+): Promise<boolean> {
+  if (erasTestMode(env)) return true;
+  const row = await db
+    .prepare('SELECT eras_unlocked FROM players WHERE id = ?')
+    .bind(playerId)
+    .first<{ eras_unlocked: number }>();
+  return row?.eras_unlocked === 1;
+}
+
+/** `erasOpenFor` for a request's optional `anonId` (none, or a bad one: only on test). */
+export async function erasOpenForAnon(c: Ctx, anonId: string | undefined): Promise<boolean> {
+  if (erasTestMode(c.env)) return true;
+  if (!isAnonId(anonId)) return false;
+  return erasOpenFor(c.env, c.env.DB, await playerOf(c.env.DB, anonId));
+}
+
 async function jsonBody(c: Ctx): Promise<Record<string, unknown>> {
   const text = await c.req.text();
   if (text.length > MAX_BODY_BYTES) throw new ApiError(400, 'bad-request', 'body too large');
@@ -328,13 +353,14 @@ async function startAttempt(c: Ctx, now: number) {
   }
   if (typeof legend !== 'boolean') throw new ApiError(400, 'bad-request', 'legend is a boolean');
 
-  const testMode = erasTestMode(c.env);
+  const testMode = await erasOpenFor(c.env, c.env.DB, playerId);
   const { eras } = await campaign(c.env.DB, playerId, now, testMode);
   const era = eras.find((e) => e.races.some((r) => r.race_id === raceId));
   const race = era?.races.find((r) => r.race_id === raceId);
   if (!era || !race) throw new ApiError(404, 'no-race', `${raceId} is not an Eras race`);
 
-  // Production gating (spec §13). On test every era and race is open (spec §5, §16).
+  // Production gating (spec §13). On test, and for an account with Eras unlocked (erasOpenFor),
+  // every era and race is open (spec §5, §16).
   if (!testMode) {
     if (!era.releasedForReal) throw new ApiError(403, 'era-unreleased', 'this era is coming soon');
     if (race.published !== 1) throw new ApiError(403, 'race-unpublished', 'this race is a draft');
@@ -358,10 +384,12 @@ async function startAttempt(c: Ctx, now: number) {
     .run();
 
   const origin = new URL(c.req.url).origin;
+  // A race production doesn't serve (open to this player alone) is fetched in their name.
+  const own = !erasTestMode(c.env) && !visibleInProduction(era, race) ? `&anonId=${playerId}` : '';
   return {
     attemptId,
     seed,
-    modelUrl: `${origin}/api/eras/races/${raceId}/model?h=${bundled.hash}`,
+    modelUrl: `${origin}/api/eras/races/${raceId}/model?h=${bundled.hash}${own}`,
     modelHash: bundled.hash,
     difficulty: attemptDifficulty(era.row.play_order, legend),
     expiresAt: new Date(now + ATTEMPT_TTL_MS).toISOString(),
@@ -560,7 +588,7 @@ async function submitAttempt(c: Ctx, attemptId: string, now: number) {
 export function registerEras(app: Hono<{ Bindings: Env }>) {
   app.get('/api/eras', async (c) => {
     const playerId = await playerOf(c.env.DB, c.req.query('anonId'));
-    const testMode = erasTestMode(c.env);
+    const testMode = await erasOpenFor(c.env, c.env.DB, playerId);
     const { eras } = await campaign(c.env.DB, playerId, Date.now(), testMode);
     return c.json({ testMode, eras: eras.map((e) => e.summary) });
   });
@@ -570,7 +598,7 @@ export function registerEras(app: Hono<{ Bindings: Env }>) {
     const eraId = /^\d{1,3}$/.test(raw) ? Number(raw) : Number.NaN;
     if (!Number.isInteger(eraId)) throw new ApiError(400, 'bad-request', 'eraId is a number');
     const playerId = await playerOf(c.env.DB, c.req.query('anonId'));
-    const testMode = erasTestMode(c.env);
+    const testMode = await erasOpenFor(c.env, c.env.DB, playerId);
     const { eras, progress } = await campaign(c.env.DB, playerId, Date.now(), testMode);
     const era = eras.find((e) => e.row.id === eraId);
     if (!era) throw new ApiError(404, 'no-era');
@@ -610,7 +638,8 @@ export function registerEras(app: Hono<{ Bindings: Env }>) {
   });
 
   // The race model an attempt pinned (getErasRace). Production serves published races of released eras only
-  // (anything else reads as no race); test serves every built Eras race.
+  // (anything else reads as no race); test serves every built Eras race, and so does production
+  // to a player with Eras unlocked (`anonId`, which startAttempt adds to such a race's link).
   app.get('/api/eras/races/:raceId/model', async (c) => {
     const raceId = c.req.param('raceId');
     const row = await c.env.DB.prepare(
@@ -620,13 +649,20 @@ export function registerEras(app: Hono<{ Bindings: Env }>) {
       .bind(raceId)
       .first<{ published: number; released_at: string | null }>();
     const released = !!row?.released_at && row.released_at <= new Date().toISOString();
-    const visible = !!row && (erasTestMode(c.env) || (released && row.published === 1));
+    const open = !!row && released && row.published === 1;
+    const visible = open || (!!row && (await erasOpenForAnon(c, c.req.query('anonId'))));
     const race = visible ? await getErasRace(raceId) : null;
     if (!race) throw new ApiError(404, 'no-race');
     const pinned = c.req.query('h') === race.hash;
+    // A race served to one player's unlock (not to everyone) stays out of shared caches.
+    const everyone = open || erasTestMode(c.env);
     return c.body(JSON.stringify(race.model), 200, {
       'Content-Type': 'application/json',
-      'Cache-Control': pinned ? 'public, max-age=31536000, immutable' : 'public, max-age=300',
+      'Cache-Control': !everyone
+        ? 'private, no-store'
+        : pinned
+          ? 'public, max-age=31536000, immutable'
+          : 'public, max-age=300',
       ETag: `"${race.hash}"`,
     });
   });

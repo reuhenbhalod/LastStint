@@ -57,6 +57,9 @@ test('Gauntlet: start, win a round, lose a round, the run recorded', async ({ pa
   expect(start.status()).toBe(201);
   const run = (await start.json()) as { runId: string; current: { raceId: string; round: number } };
   expect(run.current).toMatchObject({ round: 1, raceId: 'spain-2020' });
+  // Round 1's brief comes before its race.
+  await expect(page.getByText(/laps to run/)).toBeVisible();
+  await page.getByRole('button', { name: 'Start the race' }).click();
 
   await test.step('round 1: won', async () => {
     await goWithPlan(page);
