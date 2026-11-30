@@ -10,6 +10,7 @@
 import type {
   Decision,
   DecisionMoment,
+  MomentGrade,
   PlanId,
   RacePlan,
   RaceResult,
@@ -19,6 +20,7 @@ import type { RunResponse } from '../data/api.js';
 import type { RaceSource } from '../data/types.js';
 import type { GradedMoment } from '../engine/grading.js';
 import type { AttemptResult } from '../eras/api.js';
+import type { SmallCall } from '../game/smallCalls.js';
 
 export type Phase =
   | 'intro'
@@ -132,6 +134,10 @@ export interface GameState {
   /** The driver's radio replies to live calls, newest last (not persisted). */
   radio: RadioMessage[];
   plan: PlanState;
+  /** The race's smaller calls as they're made (game/smallCalls.ts): shown, never scored. */
+  calls?: SmallCall[];
+  /** Their grades, by call id, worked out after the flag. */
+  callGrades?: Record<string, MomentGrade>;
 }
 
 export type Action =
@@ -148,6 +154,8 @@ export type Action =
   | { type: 'SET_SPEED'; speed: Speed }
   | { type: 'RADIO'; message: RadioMessage }
   | { type: 'GRADED'; momentId: string; graded: GradedMoment }
+  | { type: 'LOG_CALL'; call: SmallCall }
+  | { type: 'CALL_GRADED'; id: string; grade: MomentGrade }
   /** The plan changed; `go` also starts the race (the plan was picked). */
   | { type: 'PLAN'; plan: PlanState; go?: boolean }
   | { type: 'SUBMIT' }
@@ -208,6 +216,13 @@ export function reducer(state: GameState, action: Action): GameState {
 
     case 'GRADED': // grading finishes in a worker, whatever the phase
       return { ...state, grades: { ...state.grades, [action.momentId]: action.graded } };
+
+    case 'LOG_CALL':
+      if (state.phase !== 'racing') return state;
+      return { ...state, calls: [...(state.calls ?? []), action.call] };
+
+    case 'CALL_GRADED':
+      return { ...state, callGrades: { ...state.callGrades, [action.id]: action.grade } };
 
     case 'SUBMIT':
       return state.phase === 'finished' ||
