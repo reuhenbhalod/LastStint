@@ -360,9 +360,13 @@ function RaceScreenBody({
   const [mapLap, setMapLap] = useState<number | null>(null);
   useEffect(() => {
     let raf = 0;
+    let shown: number | null = null;
     const frame = () => {
       const lap = motion.current?.shownLap() ?? null;
-      setMapLap((was) => (was === lap ? was : lap));
+      if (lap !== shown) {
+        shown = lap;
+        setMapLap(lap);
+      }
       raf = requestAnimationFrame(frame);
     };
     raf = requestAnimationFrame(frame);
