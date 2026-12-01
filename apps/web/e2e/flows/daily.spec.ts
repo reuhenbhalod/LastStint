@@ -96,6 +96,9 @@ test('Daily: play, verified, shared, already played, next day streak', async ({
     await expect(page.getByText('1-day streak')).toBeVisible();
     // Without the browser's saved run, the Worker says it's played: the game asks for the run
     // (GET /api/runs/:date/:anonId) and shows its result rather than a new race.
+    // The result grades every smaller call in the background and saves the run as each grade
+    // comes in (#63), so wait for the last one: a later save would put the run back.
+    await expect(page.getByText(/Grading \d+ of \d+/)).toHaveCount(0, { timeout: 120_000 });
     await page.evaluate(() => localStorage.removeItem('pitwall:run'));
     const fetched = page.waitForResponse(
       (r) => /\/api\/runs\/\d{4}-\d{2}-\d{2}\//.test(r.url()) && r.status() === 200,
