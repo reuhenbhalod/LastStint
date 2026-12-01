@@ -4,7 +4,7 @@
 // or no connection.
 
 import abuDhabi2021 from '@data/races/abu-dhabi-2021.json';
-import type { RaceModel } from '@laststint/sim';
+import type { RaceModel, RivalPolicy } from '@laststint/sim';
 import { ApiError, type DailyResponse, api } from './api.js';
 import { localDate } from './player.js';
 import type { Daily, DailyProvider } from './types.js';
@@ -101,6 +101,7 @@ export class SurvivorProvider implements DailyProvider {
     private readonly round: number,
     private readonly raceId: string,
     private readonly seed: number,
+    private readonly rivalPolicy: RivalPolicy = 'standard',
   ) {}
 
   async today(): Promise<Daily> {
@@ -108,6 +109,8 @@ export class SurvivorProvider implements DailyProvider {
     if (!load) throw new Error(`no race file ${this.raceId}`);
     const model = (await load()).default;
     return {
+      // The ramp's rival, as the server replays the round (docs/gauntlet-ramp-spec.md).
+      ...(this.rivalPolicy !== 'standard' ? { run: { rivalPolicy: this.rivalPolicy } } : {}),
       // Unique per round: the save slot only restores this round's race.
       date: `${this.runId}#${this.round}`,
       raceId: this.raceId,

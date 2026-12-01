@@ -20,7 +20,8 @@
     "whatif": "tsx scripts/whatif.ts",
     "combos": "tsx scripts/combos.ts",
     "author": "tsx scripts/author.ts",
-    "tune": "tsx scripts/tune.ts"
+    "tune": "tsx scripts/tune.ts",
+    "gauntlet-ramp": "tsx scripts/gauntlet-ramp.ts"
   },
   "devDependencies": {
     "@types/node": "22.10.2",

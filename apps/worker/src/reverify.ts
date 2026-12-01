@@ -3,7 +3,13 @@
 // claimed grades were edited and the run gets its true score. Pure: the script
 // (scripts/reverify.ts) does the D1 reads and writes.
 
-import { EXPERT_SAMPLES, GRADE_SAMPLES, type RaceModel, verifyRun } from '@laststint/sim';
+import {
+  EXPERT_SAMPLES,
+  GRADE_SAMPLES,
+  type RaceModel,
+  type ReplayOptions,
+  verifyRun,
+} from '@laststint/sim';
 import {
   type EraAttemptResult,
   type RivalRegradeResult,
@@ -33,8 +39,13 @@ export interface Recheck {
   result: StoredResult;
 }
 
-export function recheckRun(model: RaceModel, run: UnverifiedRun, samples = GRADE_SAMPLES): Recheck {
-  const full = verifyRun(model, run.seed, JSON.parse(run.decisions), samples);
+export function recheckRun(
+  model: RaceModel,
+  run: UnverifiedRun,
+  samples = GRADE_SAMPLES,
+  replay: ReplayOptions = {},
+): Recheck {
+  const full = verifyRun(model, run.seed, JSON.parse(run.decisions), samples, undefined, replay);
   const result = stored(run, full);
   return { id: run.id, correct: JSON.stringify(result) === run.result, result };
 }
