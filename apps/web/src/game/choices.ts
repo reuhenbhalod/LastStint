@@ -23,9 +23,13 @@ export function fillName(fill: Fill): string {
 }
 
 /** The tyre button's text: the compound, plus the fill when another option has the same tyre. */
-export function tyreLabel(t: BoxChoice['tyres'][number], tyres: BoxChoice['tyres']): string {
+export function tyreLabel(
+  t: BoxChoice['tyres'][number],
+  tyres: BoxChoice['tyres'],
+  name: (compound: string) => string = tyreName,
+): string {
   const same = tyres.filter((x) => x.compound === t.compound).length > 1;
-  return same && t.fill ? `${tyreName(t.compound)}, ${fillName(t.fill)}` : tyreName(t.compound);
+  return same && t.fill ? `${name(t.compound)}, ${fillName(t.fill)}` : name(t.compound);
 }
 
 export interface Choices {

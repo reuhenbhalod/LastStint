@@ -16,7 +16,7 @@ import { logStatement } from './adminLog.js';
 import { type AdminRun, searchRuns } from './adminRuns.js';
 import { todayUtc } from './dates.js';
 import type { Env } from './index.js';
-import { NAME, type Streak, playedDates, streakOf } from './players.js';
+import { NAME, type Streak, nameKey, playedDates, streakOf } from './players.js';
 import { ApiError } from './runs.js';
 
 /** At most this many accounts in one response (newest first); `total` still counts them all. */
@@ -172,13 +172,17 @@ export async function setPlayerName(db: D1Database, email: string, id: string, r
   if (!row) throw new ApiError(404, 'no-player');
   if (name) {
     const taken = await db
-      .prepare('SELECT 1 FROM players WHERE lower(display_name) = lower(?) AND id != ?')
-      .bind(name, id)
+      .prepare(
+        'SELECT 1 FROM players WHERE (name_key = ?1 OR lower(display_name) = lower(?2)) AND id != ?3',
+      )
+      .bind(nameKey(name), name, id)
       .first();
     if (taken) throw new ApiError(409, 'name-taken', `${name} is taken`);
   }
   await db.batch([
-    db.prepare('UPDATE players SET display_name = ? WHERE id = ?').bind(name, id),
+    db
+      .prepare('UPDATE players SET display_name = ?, name_key = ? WHERE id = ?')
+      .bind(name, nameKey(name), id),
     logStatement(db, email, 'player-name', { id, from: row.display_name, to: name }),
   ]);
   return { id, displayName: name };

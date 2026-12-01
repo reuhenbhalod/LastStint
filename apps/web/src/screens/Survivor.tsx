@@ -286,13 +286,10 @@ function RoundRace({
       if (!body) throw new Error('no race');
       const res = await survivorApi.round(run.runId, { ...body, round: cur.round });
       clearRun(RACE_KEY);
-      const order = res.result.result.order;
       const model = game.model as RaceModel;
-      const me = order.indexOf(model.userSide) + 1;
-      const them = order.indexOf(model.rival) + 1;
       const finish = res.result.disqualified
         ? `${model.userSide} was disqualified`
-        : `${model.userSide} P${me}, ${model.rival} ${them ? `P${them}` : 'out'}`;
+        : roundFinish(res.result.result, model.userSide, model.rival);
       onResult(res.won, res.state, finish);
     } catch (e) {
       // Already submitted (a reload before the result showed): carry on from the server's run.
@@ -759,4 +756,21 @@ export function Survivor() {
       <Disclaimer />
     </div>
   );
+}
+
+/**
+ * The round's finish line: "VER P1, HAM P2". The classification lists retired cars too, so a
+ * car that didn't finish reads "out" (as the Daily result checks `finishers`), not a place.
+ */
+export function roundFinish(
+  result: { order: string[]; finishers?: string[] },
+  userSide: string,
+  rival: string,
+): string {
+  const finished = result.finishers ?? result.order;
+  const at = (code: string) =>
+    finished.includes(code) && result.order.includes(code)
+      ? `P${result.order.indexOf(code) + 1}`
+      : 'out';
+  return `${userSide} ${at(userSide)}, ${rival} ${at(rival)}`;
 }

@@ -112,7 +112,10 @@ export async function mockGauntlet(page: Page, m: GauntletMock = {}): Promise<Ca
       const r = pick(m.rounds, calls.rounds.length, {
         json: {
           won: true,
-          result: { result: { order: [ABU.userSide, ABU.rival] }, disqualified: false },
+          result: {
+            result: { order: [ABU.userSide, ABU.rival], finishers: [ABU.userSide, ABU.rival] },
+            disqualified: false,
+          },
           state: runState({ rounds: 1, round: 2 }),
         },
       });
@@ -133,12 +136,16 @@ export async function mockGauntlet(page: Page, m: GauntletMock = {}): Promise<Ca
 
 /** A won round's verdict: the order at the flag and the run after it. */
 export function won(state: unknown, order = [ABU.userSide, ABU.rival], disqualified = false) {
-  return { json: { won: true, result: { result: { order }, disqualified }, state } };
+  return {
+    json: { won: true, result: { result: { order, finishers: order }, disqualified }, state },
+  };
 }
 
 /** A lost round's verdict. */
 export function lost(state: unknown, order = [ABU.rival, ABU.userSide], disqualified = false) {
-  return { json: { won: false, result: { result: { order }, disqualified }, state } };
+  return {
+    json: { won: false, result: { result: { order, finishers: order }, disqualified }, state },
+  };
 }
 
 /**

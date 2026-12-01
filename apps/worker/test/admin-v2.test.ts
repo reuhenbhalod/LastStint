@@ -198,7 +198,7 @@ describe('Today', () => {
 
   it('logs setting a day', async () => {
     await schedule(today, { number: 5 });
-    const res = await admin('/api/admin/day', { date: today, raceId: 'canada-2022' });
+    const res = await admin('/api/admin/day', { date: today, raceId: 'russia-2021' });
     expect(res.status).toBe(200);
     expect(await logActions()).toEqual(['day']);
   });

@@ -105,11 +105,17 @@ export async function schedule(db: D1Database, from: string, to: string) {
   return days;
 }
 
-async function insertDay(db: D1Database, date: string, raceId: string, number: number) {
-  const race = await getRace(raceId);
+/** A race the Daily can use: in the daily pool (not Gauntlet's, survivor spec D3), with calls. */
+async function dailyRace(raceId: string) {
+  const race = DAILY_POOL.includes(raceId) ? await getRace(raceId) : undefined;
   if (!race || race.model.decisionMoments.length === 0) {
     throw new ApiError(400, 'bad-race', `${raceId} is not a playable race`);
   }
+  return race;
+}
+
+async function insertDay(db: D1Database, date: string, raceId: string, number: number) {
+  const race = await dailyRace(raceId);
   await db
     .prepare(
       `INSERT INTO daily (date, race_id, seed, side, published_at, number, model_hash)
@@ -169,6 +175,8 @@ export async function setDay(db: D1Database, date: string, raceId: string) {
     throw new ApiError(409, 'day-has-runs', `${date} has ${row.runs} runs; clear them first`);
   }
   const number = row?.number ?? (await maxNumber(db)) + 1;
+  // Checked before the old day goes, so a refused race leaves the day as it was.
+  await dailyRace(raceId);
   if (row) await db.prepare('DELETE FROM daily WHERE date = ?').bind(date).run();
   await insertDay(db, date, raceId, number);
   return { date, raceId, number };

@@ -145,14 +145,15 @@ async function rankOf(db: D1Database, run: RunRow): Promise<{ rank: number; tota
   const row = await db
     .prepare(
       `WITH counted AS (
-         SELECT rounds, score_sum FROM survivor_runs
+         SELECT id, rounds, score_sum, started_at FROM survivor_runs
          WHERE ${NOT_HIDDEN('anon_id')} OR anon_id = ?3)
        SELECT
          (SELECT COUNT(*) FROM counted WHERE rounds > ?1
-            OR (rounds = ?1 AND score_sum > ?2)) AS ahead,
+            OR (rounds = ?1 AND score_sum > ?2)
+            OR (rounds = ?1 AND score_sum = ?2 AND started_at < ?4 AND id <> ?5)) AS ahead,
          (SELECT COUNT(*) FROM counted) AS total`,
     )
-    .bind(run.rounds, run.score_sum, run.anon_id)
+    .bind(run.rounds, run.score_sum, run.anon_id, run.started_at, run.id)
     .first<{ ahead: number; total: number }>();
   return { rank: (row?.ahead ?? 0) + 1, total: row?.total ?? 1 };
 }

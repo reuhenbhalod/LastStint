@@ -124,7 +124,7 @@ export function tyreFacts(race: RaceState, model: RaceModel, loss: number | null
         ? pick(
             [
               `These are past their life, ${left} to go.`,
-              `We're beyond what these are good for, ${left} laps to go.`,
+              `We're beyond what these are good for, ${left} lap${left === 1 ? '' : 's'} to go.`,
             ],
             lap,
           )

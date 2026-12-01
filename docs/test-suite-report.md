@@ -4,6 +4,42 @@ Spec: `docs/test-suite-spec.md`. The full control list is generated into
 `docs/test-suite-coverage.md` (`E2E_COVERAGE=1 pnpm --filter @laststint/web e2e`, then
 `pnpm --filter @laststint/web coverage:report`).
 
+## Bug hunt (Nov 28, branch `bug-hunt`)
+
+After PR #59, four agents searched for bugs the suite didn't catch: two browser sweeps (every
+Daily and Gauntlet race, 396 runs, with the Worker's own verification and the nightly re-grade;
+every Eras race at normal and Legend, 500 runs) and two code reviews (Worker, web game logic).
+Each bug was proved by a failing test before it was fixed.
+
+The sweeps were clean on crashes, stuck races, NaN/undefined text, phone width and server
+verification: all 396 Daily/Gauntlet runs re-verified and re-graded identically.
+
+| Fixed | Where |
+|---|---|
+| A planned stop on the lap of a pace or battle call (no stop offered) was dropped by any answer; the engineer's plans hit it on 15 of 49 Daily races, and Canada 2022 plan C ended disqualified | `state/session.ts` `choose` |
+| An Eras reload mid-race started a new attempt instead of resuming | `eras/EraProvider.ts` |
+| Ctrl/Cmd/Alt+number and digits typed in fields answered calls | `components/answerKey.ts` (quick, battle, big calls) |
+| A single-dry race's dry tyre read "Mediums" in six places (badges said "Dry") | `TyreBadge.tsx` `useTyreName`, `TyreLetter` |
+| Eras results showed "80%" beside "0% short" (79.96); "Only 50%" at 49.6% | `eras/EraResults.tsx` |
+| "about 1 laps", "1 laps to go" | `game/weather.ts`, `brief.ts`, `tyreTalk.ts` |
+| The plan editor accepted a plan short of a race's minimum stops (Monaco 2025) | `PlanEditor.tsx` `stopsShort` |
+| Gauntlet verdict showed a retired car as placed ("P18") | `screens/Survivor.tsx` `roundFinish` |
+| A refused race deleted the scheduled Daily; the admin page scheduled Gauntlet races as Dailies | `worker/src/admin.ts` |
+| Gauntlet and Eras submit ranks broke ties differently from their boards | `survivor.ts`, `eras.ts` |
+| Sign out, replay the Daily, sign back in: the account was on the board twice. The board and ranks now count an account's first run of the day | `worker/src/db.ts` `FIRST_OF_ACCOUNT` |
+| `/api/players` marked an unverified admin email as admin (the button showed; admin routes refused). The flag is stored at sign-in now | migration 0032 `email_verified`, `index.ts` |
+| Display names differing only in a non-ASCII letter's case ("Élan"/"élan") both passed. Names are folded in the Worker | migration 0032 `name_key`, `players.ts`, `adminPlayers.ts` |
+
+**For the owner (not changed):**
+- The driver's box request offers the only dry compound already run while the two-compound rule
+  is owed (a Gauntlet Spain 2019 run ended disqualified). Fixing it changes the frozen
+  Daily/Gauntlet radio (`engineerCalls.pool.test.ts`), so it needs the owner's OK.
+- After migration 0032, existing accounts read as unverified until they next sign in (an admin
+  signs in again to see the Admin button), and a name kept from before with a non-ASCII capital
+  gets its full key at its player's next sign-in.
+- Not confirmed: two Eras sweep runs stalled mid-race under heavy load (europe-1997, france-2004
+  Legend); 17 reruns didn't.
+
 ## Result (Nov 25; CI green Nov 28)
 
 All on branch `test-suite` (local, not pushed), merged from the six agent branches, reviewed,

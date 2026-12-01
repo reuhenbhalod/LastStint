@@ -17,8 +17,10 @@ import {
   type RaceModel,
   type RacePlan,
   fillOptions,
+  isWetTyre,
   refuelling,
   ruleSatisfied,
+  stopsOwed,
 } from '@laststint/sim';
 import { pitCompounds } from '../eras/raceRules.js';
 import { PACE_WORD, fillsMissing, stintsOk, tyres } from '../game/plans.js';
@@ -37,7 +39,7 @@ export function PlanEditor({
   model: RaceModel;
   /** The last lap whose calls are made: stops go after the lap after it. */
   from: number;
-  car: { compound: string; compoundsUsed: string[] };
+  car: { compound: string; compoundsUsed: string[]; stops?: number };
   value: RacePlan;
   onChange: (plan: RacePlan) => void;
   /** The plan's chance of beating the rival, 0-1, or null while it's worked out (omitted: not
@@ -48,7 +50,8 @@ export function PlanEditor({
   const first = from + 1;
   const compounds = pitCompounds(model);
   const set = (plan: Partial<RacePlan>) => onChange({ ...value, ...plan });
-  const legal = twoCompounds(car, value, model.rules);
+  const owed = stopsShort(car, value, model.rules);
+  const legal = twoCompounds(car, value, model.rules) && owed === 0;
   const fuel = refuelling(model);
   const unfuelled = fillsMissing(model, value);
 
@@ -194,7 +197,12 @@ export function PlanEditor({
               </strong>
             </>
           )}
-          {!legal && (
+          {owed > 0 && (
+            <span className="text-[var(--box-ink)]">
+              {`This race needs ${model.rules?.minStops} stops: add ${owed} more.`}
+            </span>
+          )}
+          {!legal && owed === 0 && (
             <span className="text-[var(--box-ink)]">
               Two dry compounds are compulsory: add a stop on a different tyre.
             </span>
@@ -221,6 +229,26 @@ export function twoCompounds(
 ) {
   const used = [...car.compoundsUsed, car.compound, ...plan.stops.map((s) => s.compound)];
   return ruleSatisfied({ compound: DRY[0], compoundsUsed: used } as CarState, rules);
+}
+
+/**
+ * Stops the plan still lacks for the race's minimum (rules.minStops: Monaco 2025), 0 when it has
+ * enough. A car without its stop count (before the race) counts one stop per compound it ran
+ * beyond its first, as the sim's stopsBeforeTakeover does. Wet tyres waive it, as in the sim.
+ */
+export function stopsShort(
+  car: { compound: string; compoundsUsed: string[]; stops?: number },
+  plan: RacePlan,
+  rules?: RaceModel['rules'],
+): number {
+  if (plan.stops.some((s) => isWetTyre(s.compound))) return 0;
+  const stops = car.stops ?? Math.max(0, car.compoundsUsed.length - 1);
+  const owed = stopsOwed(rules, {
+    compound: car.compound,
+    compoundsUsed: car.compoundsUsed,
+    stops,
+  } as Pick<CarState, 'compound' | 'compoundsUsed' | 'stops'>);
+  return Math.max(0, owed - plan.stops.length);
 }
 
 const FILL_WORD: Record<FillChoice, string> = {

@@ -31,7 +31,13 @@ test('survivor: start a run, win round 1, get round 2', async ({ page }) => {
       return route.fulfill({
         json: {
           won: true,
-          result: { result: { order: [model.userSide, model.rival] }, disqualified: false },
+          result: {
+            result: {
+              order: [model.userSide, model.rival],
+              finishers: [model.userSide, model.rival],
+            },
+            disqualified: false,
+          },
           state: state(1, 2),
         },
       });

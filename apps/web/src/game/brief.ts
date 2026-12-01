@@ -106,10 +106,10 @@ export function briefFor(moment: DecisionMoment, race: RaceState, model: RaceMod
     const left = model.race.laps - race.lap;
     headline =
       gap === null
-        ? `${left} laps to go. How do we race it?`
+        ? `${left} lap${left === 1 ? '' : 's'} to go. How do we race it?`
         : gap >= 0
-          ? `${left} laps to go and ${r} is ${gap.toFixed(1)}s behind. How do we race him?`
-          : `${left} laps to go and ${r} is ${(-gap).toFixed(1)}s ahead. How do we race him?`;
+          ? `${left} lap${left === 1 ? '' : 's'} to go and ${r} is ${gap.toFixed(1)}s behind. How do we race him?`
+          : `${left} lap${left === 1 ? '' : 's'} to go and ${r} is ${(-gap).toFixed(1)}s ahead. How do we race him?`;
   } else if (only('pace')) {
     kind = 'Tyres';
     // What the tyres are doing, not just their age (tyre calls spec).

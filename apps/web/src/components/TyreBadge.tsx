@@ -7,6 +7,7 @@
 import { isWetTyre } from '@laststint/sim';
 import { useRaceEra } from '../eras/RaceEraContext.js';
 import { TyreLockMark } from '../eras/TyreLock.js';
+import { tyreName } from '../game/choices.js';
 
 const LETTER: Record<string, string> = {
   SOFT: 'S',
@@ -40,6 +41,30 @@ export function TyreBadge({
       )}
       {era.lockedTyre !== null && dry && <TyreLockMark />}
       <span className="mono text-[11px] text-[var(--muted)]">{ageText ?? age}</span>
+    </span>
+  );
+}
+
+/**
+ * The tyre's name as the race shows it: "Dry" for the dry tyre of a race with no compound rule
+ * (single-dry, as TyreBadge's "D"), its compound's name otherwise ("Mediums").
+ */
+export function useTyreName(): (compound: string) => string {
+  const era = useRaceEra();
+  return (compound) =>
+    era.tyres === 'single-dry' && !isWetTyre(compound) ? 'Dry' : tyreName(compound);
+}
+
+/** The tyre's coloured letter alone, "D" for a single-dry race's dry tyre (as TyreBadge). */
+export function TyreLetter({ compound, className = '' }: { compound: string; className?: string }) {
+  const era = useRaceEra();
+  return era.tyres === 'single-dry' && !isWetTyre(compound) ? (
+    <span className={`tyre DRY ${className}`.trim()} title="Dry">
+      D
+    </span>
+  ) : (
+    <span className={`tyre ${compound} ${className}`.trim()}>
+      {LETTER[compound] ?? compound[0] ?? '?'}
     </span>
   );
 }
