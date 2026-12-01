@@ -75,6 +75,7 @@ import { neutralCause } from '../game/neutral.js';
 import { delayStop } from '../game/plans.js';
 import { type QuickCall, quickCallLaps } from '../game/quickCalls.js';
 import { useRaceLog } from '../game/raceLog.js';
+import { callName } from '../game/smallCalls.js';
 import { radioChirp, setSoundOn, soundOn } from '../game/sound.js';
 import { type Game, LAP_MS, SLOW_MOTION, clockProgress } from '../game/useGame.js';
 import { CONDITION_WORD, conditionsOf, forecast } from '../game/weather.js';
@@ -185,6 +186,39 @@ type RaceScreenProps = Parameters<typeof RaceScreenBody>[0];
  * The race screen in the race's era look (eras build plan 8.5): tyre badges and how prompts
  * look, from its rules and era (eras/raceRules.ts); today's look for every race without them.
  */
+/** A question's options as a small call logs them (game/smallCalls.ts), with the calls each
+ * makes, placed on the laps they'd be made for. */
+function offered(call: QuickCall, placed: (c: Decision) => Decision[]) {
+  return {
+    text: call.text,
+    from: call.from,
+    options: call.options.map((o) => ({
+      id: o.id,
+      label: o.label,
+      decisions: [...(o.call ? placed(o.call) : []), ...(o.also ?? []).flatMap(placed)],
+    })),
+  };
+}
+
+/** No answer from the wall: the driver's own call, logged as the option it matches (or as one
+ * more option of its own). */
+function driversOwn(call: QuickCall, own: Decision, placed: (c: Decision) => Decision[]) {
+  const base = offered(call, placed);
+  const same = base.options.find(
+    (o) =>
+      o.decisions.length === 1 &&
+      o.decisions[0]?.kind === own.kind &&
+      callName(o.decisions[0]) === callName(own),
+  );
+  if (same) return { ...base, chosen: same.id, byDriver: true };
+  return {
+    ...base,
+    options: [...base.options, { id: 'driver', label: callName(own), decisions: [own] }],
+    chosen: 'driver',
+    byDriver: true,
+  };
+}
+
 export function RaceScreen(props: RaceScreenProps) {
   const { model } = props;
   const look = useMemo<RaceEraLook>(() => {
@@ -261,7 +295,6 @@ function RaceScreenBody({
     wetNow >= 0.12,
     state.plan.active ? [state.plan.active.stops, state.plan.active.pace] : null,
   ]);
-  const lapsLeft = totalLaps - state.race.lap;
   const gap = me && them && !me.retired && !them.retired ? them.totalTime - me.totalTime : null;
   // The Eras information level (everything, outside Eras): at Minimal the rival's gap shows
   // only when he's the car directly ahead or behind.
@@ -321,6 +354,29 @@ function RaceScreenBody({
   const clockRef = useRef(game.clock);
   clockRef.current = game.clock;
   const raceLap = state.race.lap;
+  // The lap counter goes up as the leader crosses the start/finish line on the map, not at the
+  // lap tick (track/motion.ts shownLap). The map's frames run apart from this screen's renders,
+  // so it's read each frame and kept only when it changes.
+  const [mapLap, setMapLap] = useState<number | null>(null);
+  useEffect(() => {
+    let raf = 0;
+    let shown: number | null = null;
+    const frame = () => {
+      const lap = motion.current?.shownLap() ?? null;
+      if (lap !== shown) {
+        shown = lap;
+        setMapLap(lap);
+      }
+      raf = requestAnimationFrame(frame);
+    };
+    raf = requestAnimationFrame(frame);
+    return () => cancelAnimationFrame(raf);
+  }, []);
+  const shownLap =
+    state.phase === 'finished' || mapLap === null
+      ? raceLap
+      : Math.min(totalLaps, Math.max(0, raceLap - 1, mapLap));
+  const lapsLeft = totalLaps - shownLap;
   const { setPace } = game;
   // Leaving the race screen never leaves the race frozen.
   useEffect(() => () => setPace('normal'), [setPace]);
@@ -496,7 +552,13 @@ function RaceScreenBody({
       const o = b?.call.options.find((x) => x.id === id);
       if (!b || b.chosen || !o) return;
       const next = state.race.lap + 1;
-      if (!byDriver && o.call) game.call({ ...o.call, lap: next }, { asked: b.call.asked });
+      if (!byDriver) {
+        game.logCall({
+          ...offered(b.call, (c) => [{ ...c, lap: next }]),
+          chosen: id,
+        });
+        if (o.call) game.call({ ...o.call, lap: next }, { asked: b.call.asked, logged: true });
+      }
       battleLock.current = next;
       const preview = game.preview();
       const other = b.call.other as string;
@@ -525,7 +587,9 @@ function RaceScreenBody({
     const own = b?.call.driverChoice;
     if (!b || !own || own.kind !== 'battle') return;
     game.radio(`No call from the wall: ${userSide} makes his own move.`);
-    game.call({ ...own, lap: state.race.lap + 1 }, { quiet: true });
+    const next = state.race.lap + 1;
+    game.logCall(driversOwn(b.call, { ...own, lap: next }, (c) => [{ ...c, lap: next }]));
+    game.call({ ...own, lap: next }, { quiet: true, logged: true });
     const match = b.call.options.find((x) => x.call?.kind === 'battle' && x.call.move === own.move);
     if (match) answerBattle(match.id, true);
   }, [game, userSide, state.race.lap, answerBattle]);
@@ -561,9 +625,15 @@ function RaceScreenBody({
       const asked = (quick?.asked ?? true) || o?.call?.kind === 'pit';
       // A refuelling race: the fill the player picked on the card goes on the stop.
       const fuelled = (c: Decision): Decision => (c.kind === 'pit' && fill ? { ...c, fill } : c);
-      if (o?.call) game.call(place(fuelled(o.call)), { asked });
+      if (quick && o) {
+        game.logCall({
+          ...offered(quick, (c) => [place(fuelled(c))]),
+          chosen: id,
+        });
+      }
+      if (o?.call) game.call(place(fuelled(o.call)), { asked, logged: true });
       else game.radio('Copy. No change.');
-      for (const c of o?.also ?? []) game.call(place(fuelled(c)), { asked: true });
+      for (const c of o?.also ?? []) game.call(place(fuelled(c)), { asked: true, logged: true });
       setQuick(null);
       setPace('normal');
     },
@@ -573,8 +643,22 @@ function RaceScreenBody({
     if (quick?.driverChoice) {
       // No answer: the driver makes his own call (logged like any other).
       game.radio(`No call from the wall: ${userSide} makes his own move.`);
-      game.call({ ...quick.driverChoice, lap: state.race.lap + 1 }, { quiet: true });
-    } else game.radio('No answer from the wall. Sticking to the plan.');
+      const next = state.race.lap + 1;
+      const own = { ...quick.driverChoice, lap: next };
+      game.logCall(driversOwn(quick, own, (c) => [{ ...c, lap: next }]));
+      game.call(own, { quiet: true, logged: true });
+    } else if (quick) {
+      game.radio('No answer from the wall. Sticking to the plan.');
+      const stay = quick.options.find((o) => !o.call && !o.also?.length);
+      if (stay) {
+        const next = state.race.lap + 1;
+        game.logCall({
+          ...offered(quick, (c) => [{ ...c, lap: next }]),
+          chosen: stay.id,
+          byDriver: true,
+        });
+      }
+    }
     setQuick(null);
     setPace('normal');
   }, [game, quick, state.race, userSide, setPace]);
@@ -1063,7 +1147,7 @@ function RaceScreenBody({
             </span>
           )}
           <span className="mono text-[16px] font-bold md:text-[22px]">
-            {state.race.lap}
+            {shownLap}
             <span className="text-[13px] text-[#9AA5A0] md:text-[15px]">/{totalLaps}</span>
           </span>
           <span className="flex overflow-hidden rounded-full border border-[#343D42]">
@@ -1146,7 +1230,7 @@ function RaceScreenBody({
           <div className="flex items-baseline justify-between border-b border-[var(--glass-edge)] px-3 py-2.5">
             <span className="eyebrow flex items-center gap-1.5">
               <TimingMark size={14} className="text-[var(--you)]" />
-              Lap {state.race.lap}
+              Lap {shownLap}
             </span>
             <span className="mono text-[11px] font-semibold text-[var(--muted)]">
               {lapsLeft} to go

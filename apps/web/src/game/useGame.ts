@@ -82,7 +82,14 @@ export interface Game {
   pickPlan: (id: PlanId) => void;
   changePlan: (plan: RacePlan) => boolean;
   delayPlannedStop: (lap: number) => boolean;
-  call: (decision: Decision, options?: { asked?: boolean; quiet?: boolean }) => void;
+  call: (
+    decision: Decision,
+    options?: { asked?: boolean; quiet?: boolean; logged?: boolean },
+  ) => void;
+  /** Log one of the race's smaller calls (game/smallCalls.ts) as it's made. */
+  logCall: GameSession['logCall'];
+  /** Grade the smaller calls after the flag (shown on the results screen, never scored). */
+  gradeCalls: () => void;
   /** What the race model noted so far (battles, contact, trust...). */
   notes: () => RaceNote[];
   /** The lap being shown, run ahead to its end (a battle's result at its corner). */
@@ -309,6 +316,10 @@ export function useGame(
     },
     call: (decision, options) => act((s) => s.call(decision, options))(),
     radio: (text) => act((s) => s.radio(text))(),
+    logCall: (call) => act((s) => s.logCall(call))(),
+    gradeCalls: () => {
+      void session.current?.gradeCalls();
+    },
     notes: () => session.current?.notes ?? [],
     preview: () => session.current?.previewLap() ?? null,
     submission: async () => session.current?.submission(anonId()) ?? null,

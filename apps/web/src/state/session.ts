@@ -8,6 +8,7 @@ import {
   type Decision,
   type DecisionMoment,
   GRADE_SAMPLES,
+  type MomentGrade,
   type PlanId,
   type RaceNote,
   type RacePlan,
@@ -15,11 +16,13 @@ import {
   type RivalChoice,
   type RivalOptionId,
   type RunOptions,
+  type Target,
   autoAnswered,
   autoStay,
   boxingAt,
   engineerConfig,
   erasRace,
+  gradeFromHits,
   moodOf,
   planCalls,
   scoreRun,
@@ -51,6 +54,13 @@ import {
   remainder,
 } from '../game/plans.js';
 import { MOOD_REFUSALS, acknowledge, refusal } from '../game/refusal.js';
+import {
+  SMALL_CALL_SAMPLES,
+  type SmallCall,
+  gradeOptions,
+  ownCall,
+  targetFor,
+} from '../game/smallCalls.js';
 import { overtakingCorners } from '../track/corners.js';
 import { outlineFor } from '../track/outlines.js';
 import {
@@ -81,6 +91,9 @@ export interface PersistedRun {
   planned?: number[];
   /** An Expert rival's choices so far (eras spec §7), replayed as claims on a resume. */
   rivalChoices?: RivalChoice[];
+  /** The smaller calls made (game/smallCalls.ts) and the grades they have so far. */
+  calls?: SmallCall[];
+  callGrades?: Record<string, MomentGrade>;
 }
 
 /**
@@ -164,6 +177,8 @@ export class GameSession {
   /** A lap tick arrived while the rival's decision was being graded: run it once it's in. */
   private tickWaiting = false;
   state: GameState;
+  /** The smaller calls' grading, once started after the flag. */
+  private callGrading: Promise<void> | null = null;
   /** Called after a change that happens outside a method call (a grade arriving). */
   onChange: () => void = () => {};
 
@@ -432,7 +447,8 @@ export class GameSession {
     for (const c of calls.filter((d) => d.lap === next)) {
       if (c.kind === 'mode' && car.modes.pace === c.value) continue;
       if (c.kind === 'pit') this.planned.add(c.lap);
-      this.call(c, { asked: true });
+      // The plan's own calls: graded with the plan, not as calls of their own.
+      this.call(c, { asked: true, logged: true });
     }
   }
 
@@ -615,7 +631,15 @@ export class GameSession {
    * keeps the dry set, and a move or mode the race doesn't have is not made (the wall is told),
    * so no call reaches the sim that it would reject.
    */
-  call(input: Decision, options: { asked?: boolean; quiet?: boolean } = {}): void {
+  call(
+    input: Decision,
+    options: {
+      asked?: boolean;
+      quiet?: boolean;
+      /** Already logged as a small call (an answer to a question): don't log it again. */
+      logged?: boolean;
+    } = {},
+  ): void {
     if (this.state.phase !== 'racing') return;
     const model = this.daily.model;
     const fits = input.kind === 'pit' ? pitCompoundFor(model, input.compound) : null;
@@ -649,6 +673,10 @@ export class GameSession {
         (d.kind !== 'mode' || (decision.kind === 'mode' && d.key === decision.key)),
     );
     if (booked) return;
+    // A call from the radio panel, with no question asked: logged against making no call.
+    if (!options.logged && decision.kind !== 'radio') {
+      this.logCall({ text: 'Your call', from: 'You', options: ownCall(decision), chosen: 'call' });
+    }
     if (
       car &&
       (decision.kind === 'pit' || decision.kind === 'mode' || decision.kind === 'battle')
@@ -690,6 +718,55 @@ export class GameSession {
     this.dispatch({ type: 'CALL', race: this.engine.state, decisions: this.engine.decisions });
     if (decision.kind === 'teamOrder')
       this.say('Engineer', ORDER_COPY[decision.order], false, decision.lap);
+  }
+
+  /**
+   * Log one of the race's smaller calls as it's made (game/smallCalls.ts): the question, the
+   * options there were and the one taken. Graded after the flag (gradeCalls), shown only.
+   */
+  logCall(call: Omit<SmallCall, 'id' | 'lap' | 'at' | 'before'> & { lap?: number }): void {
+    if (this.state.phase !== 'racing') return;
+    const at = this.engine.lap;
+    const chosen = call.options.find((o) => o.id === call.chosen);
+    const laps = chosen?.decisions.map((d) => d.lap) ?? [];
+    this.dispatch({
+      type: 'LOG_CALL',
+      call: {
+        ...call,
+        id: `c${this.state.calls?.length ?? 0}`,
+        lap: call.lap ?? (laps.length ? Math.min(...laps) : at + 1),
+        at,
+        before: this.engine.decisions.length,
+      },
+    });
+  }
+
+  /**
+   * Grade the smaller calls after the flag, one after another in the grading worker: each
+   * option played to the flag from the lap the call was made on, with the calls made before it
+   * (as a big call is graded). Shown on the results screen, never scored.
+   */
+  async gradeCalls(): Promise<void> {
+    if (!this.engine.isFinished() || this.callGrading) return this.callGrading ?? undefined;
+    const run = async () => {
+      const fallback: Target = { kind: 'beat-rival' };
+      for (const call of this.state.calls ?? []) {
+        if (this.state.callGrades?.[call.id]) continue;
+        const target = targetFor(this.state.moments, call.lap, fallback);
+        const options = gradeOptions(call);
+        const job = this.engine.callJob(call.at, call.before, options, target, SMALL_CALL_SAMPLES);
+        try {
+          const hits = await this.grader.hits(job);
+          const grade = gradeFromHits(call.at, options, target, SMALL_CALL_SAMPLES, hits);
+          this.dispatch({ type: 'CALL_GRADED', id: call.id, grade });
+          this.onChange();
+        } catch {
+          // A call that can't be replayed (rare) stays ungraded.
+        }
+      }
+    };
+    this.callGrading = run();
+    return this.callGrading;
   }
 
   private say(from: string, text: string, refused: boolean, lap: number): void {
@@ -776,6 +853,8 @@ export class GameSession {
       plan: { ...this.state.plan, live: null },
       planned: [...this.planned],
       ...(this.engine.rivalChoices().length ? { rivalChoices: this.engine.rivalChoices() } : {}),
+      ...(this.state.calls?.length ? { calls: this.state.calls } : {}),
+      ...(this.state.callGrades ? { callGrades: this.state.callGrades } : {}),
     };
   }
 
@@ -819,6 +898,8 @@ export class GameSession {
       meta: metaOf(daily),
       radio: [],
       plan: saved.plan ?? NO_PLAN,
+      ...(saved.calls ? { calls: saved.calls } : {}),
+      ...(saved.callGrades ? { callGrades: saved.callGrades } : {}),
     };
     const session = new GameSession(daily, { engine, state, grader });
     for (const lap of saved.planned ?? []) session.planned.add(lap);

@@ -6,7 +6,7 @@
 // its retry. The Worker is mocked (e2e/mock.ts, screens/daily.ts).
 import type { Page } from '@playwright/test';
 import { expect, test } from '../coverage.js';
-import { type DailyOptions, loadRace, openDaily, runTo, startRace } from './daily.js';
+import { type DailyOptions, loadRace, openDaily, openPanel, runTo, startRace } from './daily.js';
 
 const model = loadRace('spain-2025');
 const STREAK = { current: 4, best: 9, days: 12 };
@@ -155,6 +155,40 @@ test('the classification, the Gauntlet link, and the brand home and back', async
 
   await page.getByRole('link', { name: /^Keep racing: Gauntlet/ }).click();
   await expect(page).toHaveURL(/\/gauntlet$/);
+});
+
+test('every call you made: a call from the team radio, listed and graded under the big calls', async ({
+  page,
+}) => {
+  await openDaily(page, model, { streak: STREAK });
+  await startRace(page, 'B');
+  await runTo(page, 60);
+  // A call of your own from the headset: manage the pace.
+  await openPanel(page, 'Team radio');
+  const pace = page
+    .getByRole('region', { name: 'Team radio' })
+    .getByRole('group', { name: 'Pace' });
+  await pace.getByRole('button', { name: 'manage', exact: true }).click();
+  await runTo(page, 66);
+  await expect(
+    page.getByRole('status').filter({ hasText: 'Chequered flag · Gasly P' }),
+  ).toBeVisible({ timeout: 60_000 });
+  await page.getByRole('button', { name: 'See how you did' }).click({ timeout: 60_000 });
+  await expect(page.getByText('Your calls')).toBeVisible({ timeout: 60_000 });
+  // Under the big calls, a dropdown of every call: closed at first.
+  const summary = page.locator('summary').filter({ hasText: 'Every call you made' });
+  await expect(summary).toContainText('Every call you made (1)');
+  await summary.click();
+  const all = page.locator('details[open]').filter({ hasText: 'Every call you made' });
+  await expect(all).toContainText('Not part of your score');
+  await expect(all.getByRole('listitem')).toHaveCount(1);
+  await expect(all).toContainText('Your call');
+  await expect(all).toContainText('Pace: manage');
+  // Graded in the background after the flag.
+  await expect(all).toContainText(/Best call|Close|Costly|Big miss/, { timeout: 120_000 });
+  await expect(all).toContainText(/\d+% chance/);
+  await summary.click();
+  await expect(all).toHaveCount(0);
 });
 
 test('a failed submit: the grades stay, and Retry sends it again', async ({ page }) => {

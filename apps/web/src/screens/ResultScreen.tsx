@@ -4,7 +4,13 @@
 // attempt (`eras`) shows the server's grades with its stars, accuracy and rank in place of the
 // daily's score (eras/EraResults.tsx), and offers a new attempt or the way back to its era.
 
-import { type Band, type DecisionMoment, autoStay, bandFor } from '@laststint/sim';
+import {
+  type Band,
+  type DecisionMoment,
+  type MomentGrade,
+  autoStay,
+  bandFor,
+} from '@laststint/sim';
 import { useEffect, useState } from 'react';
 import type { AccountState } from '../account/useAccount.js';
 import { AccountBar } from '../components/AccountBar.js';
@@ -32,6 +38,7 @@ import {
 } from '../eras/EraResults.js';
 import { goalOf } from '../game/goal.js';
 import { planGrade, stopsLine, stopsWord } from '../game/plans.js';
+import type { SmallCall } from '../game/smallCalls.js';
 import { TEAM_COLOR } from '../game/teamTheme.js';
 import type { Game } from '../game/useGame.js';
 import { verdict } from '../game/verdict.js';
@@ -319,6 +326,91 @@ function CallRow({
 }
 
 /** The score, 0-100, as a ring. */
+/**
+ * Every smaller call of the race (game/smallCalls.ts), under the big calls in a dropdown: the
+ * question, your answer, and its grade, worked out in the background after the flag. They're
+ * shown only, never scored.
+ */
+export function AllCalls({
+  calls,
+  grades,
+}: {
+  calls: SmallCall[];
+  grades: Record<string, MomentGrade>;
+}) {
+  if (calls.length === 0) return null;
+  const graded = calls.filter((c) => grades[c.id]).length;
+  return (
+    <details className="group mt-1 rounded-lg border border-[var(--glass-edge)] bg-[var(--glass)] p-3.5">
+      <summary className="flex cursor-pointer list-none items-center justify-between gap-2">
+        <span className="flex items-center gap-2">
+          <span aria-hidden="true" className="h-3.5 w-[5px] -skew-x-12 bg-[#9AA5A0]" />
+          <span className="disp text-[12px] tracking-[0.08em]">
+            Every call you made ({calls.length})
+          </span>
+        </span>
+        <span className="text-[11px] font-bold uppercase tracking-wider text-[#9AA5A0]">
+          <span className="group-open:hidden">Show</span>
+          <span className="hidden group-open:inline">Hide</span>
+        </span>
+      </summary>
+      <p className="m-0 mt-2 text-[11.5px] text-[#9AA5A0]">
+        Each one graded like the big calls (every option played to the flag from that lap). Not part
+        of your score.
+        {graded < calls.length && ` Grading ${graded} of ${calls.length}…`}
+      </p>
+      <ol className="m-0 mt-2 flex list-none flex-col p-0">
+        {calls.map((c) => {
+          const g = grades[c.id];
+          const mine = g?.options.find((o) => o.id === c.chosen);
+          const best = g?.options.find((o) => o.id === g.best);
+          const b = mine ? BAND[mine.band] : null;
+          const label = (id: string) => c.options.find((o) => o.id === id)?.label ?? id;
+          return (
+            <li
+              key={c.id}
+              className="grid grid-cols-[3px_minmax(0,1fr)_auto] items-center gap-x-2.5 border-t border-[#1B2226] py-2 first:border-t-0"
+            >
+              <span
+                aria-hidden="true"
+                className="row-span-3 h-full min-h-[40px] -skew-x-12"
+                style={{ background: b?.color ?? '#343D42' }}
+              />
+              <span className="min-w-0 truncate text-[11.5px] text-[#9AA5A0]">
+                <span className="mono mr-1.5">L{c.lap}</span>
+                {c.from === 'You' ? 'Your call' : c.text}
+              </span>
+              <span
+                className="row-span-2 self-center text-[11px] font-extrabold uppercase tracking-wider"
+                style={{ color: b?.color ?? '#9AA5A0' }}
+              >
+                {b ? b.label : 'Grading…'}
+              </span>
+              <span className="min-w-0 truncate text-[13px] font-semibold">
+                {label(c.chosen)}
+                {c.byDriver && (
+                  <span className="ml-1.5 text-[11px] font-normal text-[#9AA5A0]">
+                    No answer · the driver’s call
+                  </span>
+                )}
+              </span>
+              <span className="col-span-2 text-[11.5px] text-[#9AA5A0]">
+                {mine && best
+                  ? `${pct(mine.probability)} chance${
+                      mine.id === best.id
+                        ? ' · the best option'
+                        : ` · best: ${label(best.id)} ${pct(best.probability)}`
+                    }`
+                  : ''}
+              </span>
+            </li>
+          );
+        })}
+      </ol>
+    </details>
+  );
+}
+
 function ScoreRing({ score }: { score: number | null }) {
   const r = 34;
   const c = 2 * Math.PI * r;
@@ -411,6 +503,13 @@ export function ResultScreen({
       teamOf={teamOf}
     />
   );
+
+  // The smaller calls are graded in the background once the results are up.
+  const resultsUp = state.phase === 'results';
+  const { gradeCalls } = game;
+  useEffect(() => {
+    if (resultsUp) gradeCalls();
+  }, [resultsUp, gradeCalls]);
 
   const [board, setBoard] = useState<LeaderboardEntry[] | null>(null);
   const [stats, setStats] = useState<DailyStats | null>(null);
@@ -614,6 +713,7 @@ export function ResultScreen({
                 />
               ))}
             </ol>
+            <AllCalls calls={state.calls ?? []} grades={state.callGrades ?? {}} />
           </section>
 
           {stats && stats.runs > 0 && (

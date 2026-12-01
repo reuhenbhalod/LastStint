@@ -7,6 +7,7 @@ import {
   type Decision,
   type DecisionMoment,
   type GradeJob,
+  type GradeOption,
   PLAN_TARGET,
   type RaceModel,
   type RaceNote,
@@ -18,6 +19,7 @@ import {
   type RivalOptionId,
   type Run,
   type RunOptions,
+  type Target,
   answerMoment,
   classify,
   decide,
@@ -84,6 +86,24 @@ export class GameEngine {
   /** Describe the paused moment for a grading worker (call before answering). */
   gradingJob(moment: DecisionMoment, samples?: number): MomentJob {
     return momentJob(this.run, moment, samples);
+  }
+
+  /**
+   * A grading job for a call made earlier in this run (game/smallCalls.ts): replayed from the
+   * lap it was made on (`at`), with only the calls made before it (`before` of the log).
+   */
+  callJob(
+    at: number,
+    before: number,
+    options: GradeOption[],
+    target: Target,
+    samples: number,
+  ): GradeJob {
+    return {
+      ...gradeJob(this.run, options, target, samples),
+      decisions: this.run.decisions.slice(0, before),
+      pausedAtLap: at,
+    };
   }
 
   /** The engineer's plans from the current lap (strategy planner spec). */
