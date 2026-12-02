@@ -86,10 +86,9 @@ test('Legend stays shut until the era is Cleared', async ({ page }) => {
   await expect(page.getByText('1 of 10 races with a star')).toBeVisible();
   // The card's own stars and best accuracy, read out as earned or not.
   const c = card(page, 'hungary-1992');
-  await expect(c.getByText('Star 1, ')).toHaveCount(1);
-  await expect(c).toContainText('Star 1, ★1Result: earned');
-  await expect(c).toContainText('Star 2, ★2Strategist: earned');
-  await expect(c).toContainText('Star 3, ★3Mastery: not earned');
+  await expect(c).toContainText('Result: earned');
+  await expect(c).toContainText('Strategist: earned');
+  await expect(c).toContainText('Mastery: not earned');
   await expect(c).toContainText('Best accuracy 81.3%');
   await expect(card(page, 'monaco-1992')).toContainText('Best accuracy not played yet');
 });
@@ -115,12 +114,12 @@ test('Legend on and off once Cleared: the cards play and rank at Legend', async 
     );
   }
   // Legend's stars are their own: none yet, though every race has a normal one.
-  await expect(card(page, 'hungary-1992')).toContainText('Star 1, ★1Result: not earned');
+  await expect(card(page, 'hungary-1992')).toContainText('Result: not earned');
   await on.click();
   await expect(page.getByRole('button', { name: 'Legend off' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Races', exact: true })).toBeVisible();
   await expect(play(page, 'hungary-1992')).toBeVisible();
-  await expect(card(page, 'hungary-1992')).toContainText('Star 1, ★1Result: earned');
+  await expect(card(page, 'hungary-1992')).toContainText('Result: earned');
 
   await page.getByRole('button', { name: 'Legend off' }).click();
   await play(page, 'hungary-1992', true).click();

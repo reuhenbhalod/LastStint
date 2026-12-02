@@ -92,9 +92,12 @@ const done = (edit: Parameters<typeof attemptResult>[0] = {}): Submission => ({
 describe('the Eras results panel', () => {
   it('shows the stars earned, with the new one marked and animated', () => {
     const html = panel(done());
-    expect(html).toContain('Star 1: earned');
-    expect(html).toContain('Star 2: earned, new');
-    expect(html).toContain('Star 3: not earned');
+    // As read out (the tags dropped): the star's name, then earned or not. No "★2".
+    const read = html.replace(/<[^>]+>/g, '');
+    expect(read).toContain('Result: earned');
+    expect(read).toContain('Strategist: earned, new');
+    expect(read).toContain('Mastery: not earned');
+    expect(read).not.toMatch(/★[123]/);
     expect(html.match(/star-new/g)).toHaveLength(1);
     expect(html.match(/New star/g)).toHaveLength(1);
     expect(html).toMatch(/data-star="strategist" class="[^"]*star-new/);
@@ -108,9 +111,9 @@ describe('the Eras results panel', () => {
 
   it('shows the accuracy against the era’s threshold, and the rank', () => {
     expect(panel(done())).toContain('82.4%');
-    expect(panel(done())).toContain('★2 needs 72: reached');
+    expect(panel(done())).toContain('Strategist needs 72: reached');
     expect(panel(done({ accuracy: 70.5 }), { difficulty: { ...info().difficulty } })).toContain(
-      '★2 needs 72: 1.5% short',
+      'Strategist needs 72: 1.5% short',
     );
     expect(panel(done())).toContain('3/41');
   });

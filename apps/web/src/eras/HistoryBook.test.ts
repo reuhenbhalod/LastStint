@@ -149,8 +149,8 @@ describe('the history book', () => {
     // Newest first, Legend marked, stars read out, each linking to its board.
     expect(t.indexOf('Emilia Romagna 2024')).toBeLessThan(t.indexOf('Abu Dhabi 2021'));
     expect(t).toContain('Era 10 · Race 6Legend');
-    expect(t).toContain('Star 1, Result: earned.');
-    expect(t).toContain('Star 2, Strategist: not earned.');
+    expect(t).toContain('Result: earned.');
+    expect(t).toContain('Strategist: not earned.');
     expect(html).toContain('href="/eras/10/emilia-romagna-2024/leaderboard/legend"');
     expect(html).toContain('href="/eras/9/abu-dhabi-2021/leaderboard"');
     expect(html).not.toContain('No rewrites yet.');

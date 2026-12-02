@@ -196,11 +196,11 @@ function EraProgress({ era }: { era: HistoryEra }) {
 function EntryStars({ stars }: { stars: Stars }) {
   return (
     <span className="inline-flex items-center gap-0.5 text-[var(--flag)]">
-      {STARS.map(({ key, n, name }) => (
+      {STARS.map(({ key, name }) => (
         <span key={key} className="inline-flex">
           <StarIcon hollow={!stars[key]} />
           <span className="sr-only">
-            Star {n}, {name}: {stars[key] ? 'earned' : 'not earned'}.{' '}
+            {name}: {stars[key] ? 'earned' : 'not earned'}.{' '}
           </span>
         </span>
       ))}

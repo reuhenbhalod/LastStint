@@ -145,7 +145,7 @@ test('the Legend results: Legend stars, its leaderboard, the share line and a ne
   await finishRace(page);
   const stars = page.getByRole('region', { name: 'Stars' });
   await expect(stars).toContainText('Legend stars · Era 2');
-  await expect(stars).toContainText(`★2 needs ${LEGEND.accuracyThreshold}`);
+  await expect(stars).toContainText(`Strategist needs ${LEGEND.accuracyThreshold}`);
   await expect(page.getByText(/^Eras · Era 2 · Legend · /)).toBeVisible();
   await page.getByRole('button', { name: 'Share result' }).click();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(

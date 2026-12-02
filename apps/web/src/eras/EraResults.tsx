@@ -107,7 +107,7 @@ export function shownAccuracy(accuracy: number, threshold: number): string {
 export function EraStars({ stars, newStars }: { stars: Stars; newStars: Stars }) {
   return (
     <ul className="m-0 grid list-none grid-cols-3 gap-2 p-0" aria-label="Stars this attempt">
-      {STARS.map(({ key, n, name }) => {
+      {STARS.map(({ key, name }) => {
         const earned = stars[key];
         const fresh = earned && newStars[key];
         return (
@@ -124,11 +124,10 @@ export function EraStars({ stars, newStars }: { stars: Stars; newStars: Stars })
               <StarIcon hollow={!earned} />
             </span>
             <span className="text-[11px] font-bold uppercase tracking-[0.1em]">
-              <span aria-hidden="true">★{n} </span>
               <span className={earned ? 'text-[var(--ink)]' : ''}>{name}</span>
             </span>
             <span className="sr-only">
-              Star {n}: {earned ? 'earned' : 'not earned'}
+              : {earned ? 'earned' : 'not earned'}
               {fresh ? ', new' : ''}
             </span>
             {fresh && (
@@ -236,7 +235,7 @@ export function EraResultsPanel({
                   {shownAccuracy(result.accuracy, threshold)}
                 </span>
                 <span className="block text-[12px] text-[var(--ink)]">
-                  ★2 needs {threshold}:{' '}
+                  Strategist needs {threshold}:{' '}
                   {result.accuracy >= threshold
                     ? 'reached'
                     : `${Math.max(0.1, Math.ceil((threshold - result.accuracy) * 10 - 1e-9) / 10)}% short`}

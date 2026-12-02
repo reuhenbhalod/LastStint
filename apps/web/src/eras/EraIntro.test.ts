@@ -146,15 +146,15 @@ describe('EraIntro', () => {
 
   it.each(TARGETS)('shows the %o target as ★1', (target, sentence) => {
     const page = text(render(withEras({ target })));
-    expect(page).toContain(`Star 1: Result${sentence}`);
+    expect(page).toContain(`Result${sentence}`);
   });
 
   it('shows all three stars, ★3 in full', () => {
     const page = text(render(authored));
-    expect(page).toContain('Star 1: ResultKeep Verstappen at P2 or lower');
-    expect(page).toContain('Star 2: StrategistRace accuracy of 72% or more');
+    expect(page).toContain('ResultKeep Verstappen at P2 or lower');
+    expect(page).toContain('StrategistRace accuracy of 72% or more');
     expect(page).toContain(
-      'Star 3: MasteryWin without pitting under the safety car, and no call graded orange or red',
+      'MasteryWin without pitting under the safety car, and no call graded orange or red',
     );
     expect(page).not.toContain('not written yet');
   });
@@ -209,8 +209,8 @@ describe('EraIntro', () => {
 
   it('marks each unwritten star of a partly written block', () => {
     const html = render(withEras({ target: { type: 'win' } }));
-    expect(text(html)).toContain('Star 1: ResultWin the race');
-    expect(text(html)).toContain('Star 3: MasteryNot written yet.');
+    expect(text(html)).toContain('ResultWin the race');
+    expect(text(html)).toContain('MasteryNot written yet.');
     expect(html.match(/data-todo="objective"/g)).toHaveLength(1);
   });
 
