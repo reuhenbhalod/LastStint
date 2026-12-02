@@ -239,11 +239,12 @@ describe('Era detail', () => {
       },
     });
     const html = renderDetail(ERA9, detailReady(erasResponse(true), detail));
-    // Read out as "Star 1, Result: earned"; the ★1 glyph is hidden from screen readers.
-    const earned = (n: number, name: string) =>
-      `<span class="sr-only">Star ${n}, </span><span aria-hidden="true">★${n}</span><span class="text-[var(--ink)]">${name}</span><span class="sr-only">: earned</span>`;
-    expect(html).toContain(earned(1, 'Result'));
-    expect(html).toContain(earned(2, 'Strategist'));
+    // Read out as "Result: earned": no star numbers (a lit "★2" read as two stars).
+    const earned = (name: string) =>
+      `<span class="text-[var(--ink)]">${name}</span><span class="sr-only">: earned</span>`;
+    expect(html).toContain(earned('Result'));
+    expect(html).toContain(earned('Strategist'));
+    expect(html).not.toContain('★2');
     expect(html).toContain(
       '<span class="">Mastery</span><span class="sr-only">: not earned</span>',
     );

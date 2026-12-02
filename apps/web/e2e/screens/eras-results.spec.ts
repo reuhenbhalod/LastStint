@@ -95,12 +95,13 @@ test('grading, a failed submit and Retry, then every star new and the rewrite', 
     [2, 'Strategist'],
     [3, 'Mastery'],
   ] as const) {
-    await expect(list.getByRole('listitem').nth(n - 1)).toContainText(`★${n} ${name}`);
-    await expect(list.getByRole('listitem').nth(n - 1)).toContainText(`Star ${n}: earned, new`);
+    // The star's name alone: no "★1" (a lit "★2" read as two stars).
+    await expect(list.getByRole('listitem').nth(n - 1)).toContainText(`${name}: earned, new`);
+    await expect(list.getByRole('listitem').nth(n - 1)).not.toContainText(`★${n}`);
   }
   await expect(panel.getByText('New star')).toHaveCount(3);
   await expect(panel).toContainText('93.4%');
-  await expect(panel).toContainText('★2 needs 88: reached');
+  await expect(panel).toContainText('Strategist needs 88: reached');
   await expect(panel).toContainText('2/4');
   await expect(panel).toContainText('History rewritten');
   await expect(panel).toContainText('Berger keeps the Williams behind him at the Hungaroring');
@@ -189,11 +190,11 @@ test('a race with no rewrite to earn: ★2 short, no new star, the hidden object
   await finishRace(page);
   const panel = stars(page);
   const list = panel.getByRole('list', { name: 'Stars this attempt' });
-  await expect(list.getByRole('listitem').nth(0)).toContainText('Star 1: earned');
-  await expect(list.getByRole('listitem').nth(1)).toContainText('Star 2: not earned');
-  await expect(list.getByRole('listitem').nth(2)).toContainText('Star 3: not earned');
+  await expect(list.getByRole('listitem').nth(0)).toContainText('Result: earned');
+  await expect(list.getByRole('listitem').nth(1)).toContainText('Strategist: not earned');
+  await expect(list.getByRole('listitem').nth(2)).toContainText('Mastery: not earned');
   await expect(panel.getByText('New star')).toHaveCount(0);
-  await expect(panel).toContainText('★2 needs 88: 7.5% short');
+  await expect(panel).toContainText('Strategist needs 88: 7.5% short');
   await expect(panel).toContainText('7/9');
   await expect(panel).not.toContainText('History rewritten');
   await expect(panel).not.toContainText('rewrote this race');

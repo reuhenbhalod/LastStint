@@ -28,12 +28,12 @@ const STARS = [
   { key: 'mastery', n: 3, name: 'Mastery' },
 ] as const;
 
-/** ★1 Result, ★2 Strategist, ★3 Mastery, each earned or not; read out as "Star 1, Result:
- * earned". */
+/** The Result, Strategist and Mastery stars, each earned or not; read out as "Result: earned".
+ * No numbers on them: a lit "★2 Strategist" read as "two stars" (owner, 2026-12-01). */
 function StarList({ stars }: { stars: RaceProgress['stars'] }) {
   return (
     <ul className="m-0 flex list-none flex-wrap gap-1 p-0 text-[12px]">
-      {STARS.map(({ key, n, name }) => {
+      {STARS.map(({ key, name }) => {
         const earned = stars[key];
         return (
           <li
@@ -45,8 +45,6 @@ function StarList({ stars }: { stars: RaceProgress['stars'] }) {
             }`}
           >
             <StarIcon hollow={!earned} />
-            <span className="sr-only">Star {n}, </span>
-            <span aria-hidden="true">★{n}</span>
             <span className={earned ? 'text-[var(--ink)]' : ''}>{name}</span>
             <span className="sr-only">: {earned ? 'earned' : 'not earned'}</span>
           </li>
@@ -317,8 +315,8 @@ function Progress({
               </button>
             </div>
             <span className="text-[12px] text-[var(--muted)]">
-              Era Cleared. Legend has its own stars: ★2 at {hard.accuracyThreshold} accuracy,{' '}
-              {hard.information} information, {hard.rivalPolicy} rivals, a{' '}
+              Era Cleared. Legend has its own stars: Strategist at {hard.accuracyThreshold}{' '}
+              accuracy, {hard.information} information, {hard.rivalPolicy} rivals, a{' '}
               {hard.decisionTimerSeconds} s timer.
             </span>
           </>

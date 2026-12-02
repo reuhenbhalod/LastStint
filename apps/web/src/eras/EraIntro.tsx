@@ -32,13 +32,10 @@ function Star({ line }: { line: StarLine }) {
   return (
     <li className="glass flex min-w-0 gap-3 px-3 py-2.5">
       <span aria-hidden="true" className="text-[20px] leading-none text-[var(--flag)]">
-        ★{line.star}
+        ★
       </span>
       <div className="flex min-w-0 flex-col gap-0.5">
-        <span className="eyebrow">
-          <span className="sr-only">Star {line.star}: </span>
-          {line.name}
-        </span>
+        <span className="eyebrow">{line.name}</span>
         {line.text ? (
           <span className="break-words text-[15px] leading-snug">{line.text}</span>
         ) : (
@@ -73,7 +70,7 @@ function Objectives({ model, difficulty }: { model: RaceModel; difficulty: Diffi
         >
           <p className="m-0 font-semibold">Objectives not written yet</p>
           <p className="m-0 text-[var(--muted)]">
-            This race’s target and mastery objective are still to come. ★2 Strategist:{' '}
+            This race’s target and mastery objective are still to come. Strategist:{' '}
             {strategistText(difficulty.accuracyThreshold).toLowerCase()}.
           </p>
         </div>
