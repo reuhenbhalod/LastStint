@@ -1412,7 +1412,8 @@ describe('unknown routes and CORS', () => {
         headers: { Origin: origin, 'Access-Control-Request-Method': 'POST' },
       });
     for (const origin of [
-      env.WEB_ORIGIN as string,
+      ...(env.WEB_ORIGIN as string).split(','),
+      'https://laststint.com',
       'http://localhost:5173',
       'http://127.0.0.1:5173',
     ]) {

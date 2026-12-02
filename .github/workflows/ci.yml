@@ -18,8 +18,38 @@ env:
   SIM_RUNTIME_BUDGET_MS: 4000
 
 jobs:
+  # A push to main that merges exactly the code its pull request tested (same tree as the PR
+  # head, and that PR's CI run passed) doesn't run the checks again: it goes straight to the
+  # deploy. Anything else (a direct push, a PR merged before its checks passed, main having
+  # moved since the PR ran) runs every check first.
+  gate:
+    name: Already tested on its PR?
+    runs-on: ubuntu-latest
+    outputs:
+      tested: ${{ steps.check.outputs.tested }}
+    steps:
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          tested=false
+          if [ "$EVENT" = push ]; then
+            tree() { gh api "repos/$GITHUB_REPOSITORY/git/commits/$1" -q .tree.sha; }
+            pr_head=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" -q '.[0].head.sha' || true)
+            if [ -n "$pr_head" ] && [ "$(tree "$GITHUB_SHA")" = "$(tree "$pr_head")" ]; then
+              passed=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --commit "$pr_head" \
+                --event pull_request --status success --json databaseId -q 'length' || echo 0)
+              if [ "${passed:-0}" -gt 0 ]; then tested=true; fi
+              echo "PR head $pr_head, same code; passed CI runs: ${passed:-0}"
+            fi
+          fi
+          echo "tested=$tested" | tee -a "$GITHUB_OUTPUT"
+
   python:
     name: Python pipeline
+    needs: [gate]
+    if: needs.gate.outputs.tested != 'true'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -39,6 +69,8 @@ jobs:
 
   js:
     name: JS/TS workspace
+    needs: [gate]
+    if: needs.gate.outputs.tested != 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -69,6 +101,8 @@ jobs:
   # the PR's newest commit (the Eras browser specs still run).
   eras-reachability:
     name: Eras reachability
+    needs: [gate]
+    if: needs.gate.outputs.tested != 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -105,6 +139,8 @@ jobs:
   # Python pipeline produces from the committed snapshots, and the TS sim must reproduce them.
   parity:
     name: TS<->Python parity
+    needs: [gate]
+    if: needs.gate.outputs.tested != 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -156,6 +192,8 @@ jobs:
   # PR already tested (.github/scripts/eras-checks-needed.sh). The API is mocked, so no Worker.
   e2e:
     name: Web end-to-end
+    needs: [gate]
+    if: needs.gate.outputs.tested != 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -205,6 +243,8 @@ jobs:
   # Gauntlet run; an Eras race to stars and an unlock; sign-in; admin edits. No remote resources.
   flows:
     name: Web flows (local Worker + D1)
+    needs: [gate]
+    if: needs.gate.outputs.tested != 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -220,11 +260,17 @@ jobs:
       - name: Flows
         run: pnpm --filter @laststint/web e2e:flows
 
-  # Deploy runs only on main and only once every check above has passed.
+  # Deploy runs only on main and only once every check above has passed, here or (gate) on the
+  # pull request. always() lets it run when the checks were skipped; a failed or cancelled job
+  # still stops it, and skipped checks count only when the gate said the code was tested.
   deploy:
     name: Deploy Worker + D1 migrations
-    needs: [python, js, eras-reachability, parity, e2e, flows]
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: [gate, python, js, eras-reachability, parity, e2e, flows]
+    if: >-
+      always() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+      && needs.gate.result == 'success'
+      && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
+      && (needs.gate.outputs.tested == 'true' || !contains(needs.*.result, 'skipped'))
     runs-on: ubuntu-latest
     concurrency:
       group: deploy-worker
@@ -252,7 +298,7 @@ jobs:
   deploy-web:
     name: Deploy website
     needs: [deploy]
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    if: always() && needs.deploy.result == 'success' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     concurrency:
       group: deploy-web
