@@ -93,46 +93,27 @@ jobs:
 
   # Eras spec §15: every Eras race has a path to all three stars and the hidden objective (era
   # difficulty and Legend), and staying out every time can't earn ★3. It plays ~100 races and
-  # takes ~100 minutes, so it runs only when a change can move a race's outcome: race data
-  # (data/), the sim or schema, or the Eras worker code. Other changes (web UI, docs, CI)
-  # pass this job in about a minute, and so does a push to main that merges exactly what its
-  # PR already tested (.github/scripts/eras-checks-needed.sh). Run it by hand with workflow_dispatch.
-  # The owner can skip it for one pull request with "[skip eras-reachability]" in the message of
-  # the PR's newest commit (the Eras browser specs still run).
+  # takes ~100 minutes, so it is not part of the checks on a pull request or a push (owner,
+  # Dec 1) and never holds up a deploy. Run it by hand: Actions > CI > Run workflow.
   eras-reachability:
     name: Eras reachability
-    needs: [gate]
-    if: needs.gate.outputs.tested != 'true'
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - name: Do the Eras checks need to run?
-        id: changed
-        env:
-          EVENT: ${{ github.event_name }}
-          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
-          GH_TOKEN: ${{ github.token }}
-        run: echo "run=$(.github/scripts/eras-checks-needed.sh reachability)" >> "$GITHUB_OUTPUT"
-      - if: steps.changed.outputs.run == 'true'
-        uses: pnpm/action-setup@v4  # version from package.json "packageManager"
+      - uses: pnpm/action-setup@v4  # version from package.json "packageManager"
         with:
           dest: ${{ runner.temp }}/setup-pnpm
-      - if: steps.changed.outputs.run == 'true'
-        uses: actions/setup-node@v4
+      - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: pnpm
-      - if: steps.changed.outputs.run == 'true'
-        run: pnpm install --frozen-lockfile
+      - run: pnpm install --frozen-lockfile
       - name: Eras reachability
-        if: steps.changed.outputs.run == 'true'
         run: pnpm --filter @laststint/sim reachability
       # The shared races' eras blocks live in their overlays (their Daily files are pinned):
       # check them on the merged model the Eras API serves.
       - name: Eras reachability (shared races)
-        if: steps.changed.outputs.run == 'true'
         run: pnpm --filter @laststint/worker reachability:shared
 
   # Parity (Gate G2): the committed race models and golden files must be exactly what the
@@ -265,7 +246,7 @@ jobs:
   # still stops it, and skipped checks count only when the gate said the code was tested.
   deploy:
     name: Deploy Worker + D1 migrations
-    needs: [gate, python, js, eras-reachability, parity, e2e, flows]
+    needs: [gate, python, js, parity, e2e, flows]
     if: >-
       always() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
       && needs.gate.result == 'success'
