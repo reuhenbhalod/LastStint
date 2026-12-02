@@ -1,0 +1,1231 @@
+{
+  "_comment": "The Gauntlet ramp (docs/gauntlet-ramp-spec.md), written by packages/sim/scripts/gauntlet-ramp.ts. races: each Gauntlet seed's random-play win share (higher = easier) and its tier. The Worker (apps/worker/src/ramp.ts) deals round N from tier min(4, ceil(N / 3)), with that tier's rival policy (rivals, tier 1 first). A seed whose good play loses to its tier's rival is moved down to the next easier rival.",
+  "edges": [
+    0.17,
+    0.14,
+    0.1
+  ],
+  "rivals": [
+    "standard",
+    "standard-plus",
+    "smart",
+    "smart"
+  ],
+  "races": {
+    "abu-dhabi-2020": [
+      {
+        "seed": 1,
+        "share": 0.2,
+        "tier": 1
+      },
+      {
+        "seed": 14897,
+        "share": 0.2,
+        "tier": 1
+      },
+      {
+        "seed": 5979,
+        "share": 0.05,
+        "tier": 4
+      },
+      {
+        "seed": 68491,
+        "share": 0.15,
+        "tier": 2
+      },
+      {
+        "seed": 20494,
+        "share": 0.15,
+        "tier": 2
+      }
+    ],
+    "abu-dhabi-2024": [
+      {
+        "seed": 21142,
+        "share": 0.117,
+        "tier": 3
+      },
+      {
+        "seed": 95056,
+        "share": 0.15,
+        "tier": 2
+      },
+      {
+        "seed": 40907,
+        "share": 0.142,
+        "tier": 2
+      },
+      {
+        "seed": 73145,
+        "share": 0.158,
+        "tier": 2
+      },
+      {
+        "seed": 3049,
+        "share": 0.158,
+        "tier": 2
+      }
+    ],
+    "australia-2019": [
+      {
+        "seed": 83126,
+        "share": 0.15,
+        "tier": 2
+      },
+      {
+        "seed": 68353,
+        "share": 0.15,
+        "tier": 2
+      },
+      {
+        "seed": 89419,
+        "share": 0.15,
+        "tier": 2
+      },
+      {
+        "seed": 29178,
+        "share": 0.1,
+        "tier": 3
+      },
+      {
+        "seed": 45621,
+        "share": 0.1,
+        "tier": 3
+      }
+    ],
+    "austria-2019": [
+      {
+        "seed": 76990,
+        "share": 0.142,
+        "tier": 2
+      },
+      {
+        "seed": 17751,
+        "share": 0.167,
+        "tier": 2
+      },
+      {
+        "seed": 23327,
+        "share": 0.208,
+        "tier": 1
+      },
+      {
+        "seed": 70690,
+        "share": 0.233,
+        "tier": 1
+      },
+      {
+        "seed": 21498,
+        "share": 0.267,
+        "tier": 1
+      }
+    ],
+    "austria-2021": [
+      {
+        "seed": 89290,
+        "share": 0.15,
+        "tier": 2
+      },
+      {
+        "seed": 54136,
+        "share": 0.15,
+        "tier": 2
+      },
+      {
+        "seed": 37438,
+        "share": 0.15,
+        "tier": 2
+      },
+      {
+        "seed": 30495,
+        "share": 0.1,
+        "tier": 3
+      },
+      {
+        "seed": 69,
+        "share": 0.2,
+        "tier": 1
+      }
+    ],
+    "austria-2025": [
+      {
+        "seed": 69561,
+        "share": 0.08,
+        "tier": 1
+      },
+      {
+        "seed": 7447,
+        "share": 0.04,
+        "tier": 1
+      },
+      {
+        "seed": 25849,
+        "share": 0.04,
+        "tier": 2
+      },
+      {
+        "seed": 76064,
+        "share": 0,
+        "tier": 1
+      },
+      {
+        "seed": 83622,
+        "share": 0.04,
+        "tier": 2
+      }
+    ],
+    "bahrain-2021": [
+      {
+        "seed": 8485,
+        "share": 0.108,
+        "tier": 3
+      },
+      {
+        "seed": 55755,
+        "share": 0.05,
+        "tier": 4
+      },
+      {
+        "seed": 31909,
+        "share": 0.05,
+        "tier": 4
+      },
+      {
+        "seed": 1702,
+        "share": 0.05,
+        "tier": 4
+      },
+      {
+        "seed": 94445,
+        "share": 0.042,
+        "tier": 4
+      }
+    ],
+    "bahrain-2022": [
+      {
+        "seed": 29893,
+        "share": 0.133,
+        "tier": 3
+      },
+      {
+        "seed": 21846,
+        "share": 0.058,
+        "tier": 4
+      },
+      {
+        "seed": 82305,
+        "share": 0.042,
+        "tier": 4
+      },
+      {
+        "seed": 9105,
+        "share": 0.042,
+        "tier": 4
+      },
+      {
+        "seed": 75386,
+        "share": 0.258,
+        "tier": 1
+      }
+    ],
+    "bahrain-2024": [
+      {
+        "seed": 84143,
+        "share": 0.313,
+        "tier": 1
+      }
+    ],
+    "belgium-2018": [
+      {
+        "seed": 1,
+        "share": 0.3,
+        "tier": 1
+      },
+      {
+        "seed": 18646,
+        "share": 0.15,
+        "tier": 2
+      },
+      {
+        "seed": 29100,
+        "share": 0.15,
+        "tier": 2
+      },
+      {
+        "seed": 49796,
+        "share": 0.15,
+        "tier": 2
+      },
+      {
+        "seed": 91913,
+        "share": 0.1,
+        "tier": 3
+      }
+    ],
+    "belgium-2024": [
+      {
+        "seed": 19844,
+        "share": 0.28,
+        "tier": 1
+      },
+      {
+        "seed": 66193,
+        "share": 0.16,
+        "tier": 2
+      },
+      {
+        "seed": 64436,
+        "share": 0.12,
+        "tier": 3
+      },
+      {
+        "seed": 87584,
+        "share": 0.2,
+        "tier": 1
+      },
+      {
+        "seed": 121,
+        "share": 0.24,
+        "tier": 1
+      }
+    ],
+    "canada-2019": [
+      {
+        "seed": 1,
+        "share": 0.08,
+        "tier": 1
+      },
+      {
+        "seed": 64923,
+        "share": 0.12,
+        "tier": 3
+      },
+      {
+        "seed": 58379,
+        "share": 0.12,
+        "tier": 3
+      },
+      {
+        "seed": 13153,
+        "share": 0.12,
+        "tier": 3
+      },
+      {
+        "seed": 59797,
+        "share": 0.16,
+        "tier": 2
+      }
+    ],
+    "canada-2022": [
+      {
+        "seed": 592,
+        "share": 0.108,
+        "tier": 3
+      },
+      {
+        "seed": 52898,
+        "share": 0.15,
+        "tier": 2
+      },
+      {
+        "seed": 37568,
+        "share": 0.142,
+        "tier": 2
+      },
+      {
+        "seed": 12652,
+        "share": 0.142,
+        "tier": 2
+      },
+      {
+        "seed": 66964,
+        "share": 0.142,
+        "tier": 2
+      }
+    ],
+    "canada-2024": [
+      {
+        "seed": 54281,
+        "share": 0.058,
+        "tier": 4
+      }
+    ],
+    "china-2024": [
+      {
+        "seed": 80708,
+        "share": 0.04,
+        "tier": 1
+      },
+      {
+        "seed": 8760,
+        "share": 0.04,
+        "tier": 4
+      },
+      {
+        "seed": 60849,
+        "share": 0.04,
+        "tier": 1
+      },
+      {
+        "seed": 26155,
+        "share": 0.04,
+        "tier": 1
+      },
+      {
+        "seed": 27824,
+        "share": 0.04,
+        "tier": 4
+      }
+    ],
+    "china-2025": [
+      {
+        "seed": 838,
+        "share": 0.5,
+        "tier": 1
+      },
+      {
+        "seed": 3816,
+        "share": 0.25,
+        "tier": 1
+      }
+    ],
+    "france-2019": [
+      {
+        "seed": 50312,
+        "share": 0.05,
+        "tier": 4
+      },
+      {
+        "seed": 18172,
+        "share": 0.133,
+        "tier": 3
+      },
+      {
+        "seed": 5138,
+        "share": 0.133,
+        "tier": 3
+      },
+      {
+        "seed": 60585,
+        "share": 0.175,
+        "tier": 1
+      },
+      {
+        "seed": 64299,
+        "share": 0.175,
+        "tier": 1
+      }
+    ],
+    "france-2021": [
+      {
+        "seed": 6466,
+        "share": 0.183,
+        "tier": 1
+      },
+      {
+        "seed": 78856,
+        "share": 0.142,
+        "tier": 2
+      },
+      {
+        "seed": 66735,
+        "share": 0.142,
+        "tier": 2
+      },
+      {
+        "seed": 14814,
+        "share": 0.167,
+        "tier": 2
+      },
+      {
+        "seed": 30681,
+        "share": 0.167,
+        "tier": 2
+      }
+    ],
+    "hungary-2019": [
+      {
+        "seed": 56769,
+        "share": 0.117,
+        "tier": 3
+      },
+      {
+        "seed": 80506,
+        "share": 0.125,
+        "tier": 3
+      },
+      {
+        "seed": 70641,
+        "share": 0.083,
+        "tier": 4
+      },
+      {
+        "seed": 53566,
+        "share": 0.083,
+        "tier": 4
+      },
+      {
+        "seed": 61585,
+        "share": 0.075,
+        "tier": 4
+      }
+    ],
+    "hungary-2025": [
+      {
+        "seed": 93402,
+        "share": 0.125,
+        "tier": 3
+      },
+      {
+        "seed": 48277,
+        "share": 0.192,
+        "tier": 1
+      },
+      {
+        "seed": 20931,
+        "share": 0.092,
+        "tier": 4
+      },
+      {
+        "seed": 37149,
+        "share": 0.225,
+        "tier": 1
+      },
+      {
+        "seed": 40414,
+        "share": 0.067,
+        "tier": 4
+      }
+    ],
+    "italy-2019": [
+      {
+        "seed": 18948,
+        "share": 0.117,
+        "tier": 3
+      },
+      {
+        "seed": 64135,
+        "share": 0.133,
+        "tier": 3
+      },
+      {
+        "seed": 71394,
+        "share": 0.1,
+        "tier": 3
+      },
+      {
+        "seed": 18215,
+        "share": 0.092,
+        "tier": 4
+      },
+      {
+        "seed": 86482,
+        "share": 0.083,
+        "tier": 4
+      }
+    ],
+    "italy-2022": [
+      {
+        "seed": 32408,
+        "share": 0.2,
+        "tier": 1
+      },
+      {
+        "seed": 73279,
+        "share": 0.2,
+        "tier": 1
+      },
+      {
+        "seed": 67042,
+        "share": 0.4,
+        "tier": 1
+      },
+      {
+        "seed": 69990,
+        "share": 0.2,
+        "tier": 1
+      },
+      {
+        "seed": 22194,
+        "share": 0,
+        "tier": 4
+      }
+    ],
+    "italy-2024": [
+      {
+        "seed": 66325,
+        "share": 0.15,
+        "tier": 2
+      },
+      {
+        "seed": 66256,
+        "share": 0.15,
+        "tier": 2
+      },
+      {
+        "seed": 19165,
+        "share": 0.15,
+        "tier": 2
+      },
+      {
+        "seed": 36870,
+        "share": 0.15,
+        "tier": 2
+      },
+      {
+        "seed": 26438,
+        "share": 0.15,
+        "tier": 2
+      }
+    ],
+    "japan-2024": [
+      {
+        "seed": 79274,
+        "share": 0.16,
+        "tier": 2
+      },
+      {
+        "seed": 73819,
+        "share": 0.04,
+        "tier": 4
+      },
+      {
+        "seed": 91110,
+        "share": 0.2,
+        "tier": 1
+      },
+      {
+        "seed": 77040,
+        "share": 0,
+        "tier": 1
+      },
+      {
+        "seed": 56730,
+        "share": 0,
+        "tier": 4
+      }
+    ],
+    "japan-2025": [
+      {
+        "seed": 37651,
+        "share": 0.2,
+        "tier": 1
+      },
+      {
+        "seed": 99852,
+        "share": 0.2,
+        "tier": 1
+      },
+      {
+        "seed": 74233,
+        "share": 0.2,
+        "tier": 1
+      },
+      {
+        "seed": 57909,
+        "share": 0.2,
+        "tier": 1
+      },
+      {
+        "seed": 5960,
+        "share": 0.2,
+        "tier": 1
+      }
+    ],
+    "mexico-2019": [
+      {
+        "seed": 11977,
+        "share": 0.075,
+        "tier": 4
+      },
+      {
+        "seed": 54197,
+        "share": 0.133,
+        "tier": 3
+      },
+      {
+        "seed": 29603,
+        "share": 0.133,
+        "tier": 3
+      },
+      {
+        "seed": 30175,
+        "share": 0.108,
+        "tier": 3
+      },
+      {
+        "seed": 13527,
+        "share": 0.1,
+        "tier": 3
+      }
+    ],
+    "mexico-2021": [
+      {
+        "seed": 7383,
+        "share": 0.15,
+        "tier": 2
+      },
+      {
+        "seed": 95694,
+        "share": 0.15,
+        "tier": 2
+      },
+      {
+        "seed": 31605,
+        "share": 0.14,
+        "tier": 2
+      },
+      {
+        "seed": 30934,
+        "share": 0.14,
+        "tier": 2
+      },
+      {
+        "seed": 43080,
+        "share": 0.14,
+        "tier": 2
+      }
+    ],
+    "mexico-2022": [
+      {
+        "seed": 1,
+        "share": 0.24,
+        "tier": 1
+      },
+      {
+        "seed": 92343,
+        "share": 0.16,
+        "tier": 2
+      },
+      {
+        "seed": 76131,
+        "share": 0.12,
+        "tier": 3
+      },
+      {
+        "seed": 18198,
+        "share": 0.16,
+        "tier": 2
+      },
+      {
+        "seed": 31287,
+        "share": 0.16,
+        "tier": 2
+      }
+    ],
+    "mexico-2024": [
+      {
+        "seed": 39237,
+        "share": 0.15,
+        "tier": 2
+      },
+      {
+        "seed": 72111,
+        "share": 0.158,
+        "tier": 2
+      },
+      {
+        "seed": 61403,
+        "share": 0.108,
+        "tier": 3
+      },
+      {
+        "seed": 36038,
+        "share": 0.083,
+        "tier": 4
+      },
+      {
+        "seed": 17907,
+        "share": 0.058,
+        "tier": 4
+      }
+    ],
+    "miami-2022": [
+      {
+        "seed": 95565,
+        "share": 0.15,
+        "tier": 2
+      },
+      {
+        "seed": 7799,
+        "share": 0.15,
+        "tier": 2
+      },
+      {
+        "seed": 72942,
+        "share": 0.133,
+        "tier": 3
+      },
+      {
+        "seed": 78200,
+        "share": 0.167,
+        "tier": 2
+      },
+      {
+        "seed": 99405,
+        "share": 0.133,
+        "tier": 3
+      }
+    ],
+    "miami-2023": [
+      {
+        "seed": 1,
+        "share": 0.12,
+        "tier": 3
+      },
+      {
+        "seed": 78502,
+        "share": 0.08,
+        "tier": 2
+      },
+      {
+        "seed": 64211,
+        "share": 0.12,
+        "tier": 3
+      },
+      {
+        "seed": 86802,
+        "share": 0.12,
+        "tier": 3
+      },
+      {
+        "seed": 69585,
+        "share": 0.08,
+        "tier": 4
+      }
+    ],
+    "monaco-2021": [
+      {
+        "seed": 1,
+        "share": 0.2,
+        "tier": 1
+      },
+      {
+        "seed": 89462,
+        "share": 0.2,
+        "tier": 1
+      }
+    ],
+    "netherlands-2022": [
+      {
+        "seed": 35135,
+        "share": 0,
+        "tier": 1
+      },
+      {
+        "seed": 75846,
+        "share": 0.04,
+        "tier": 1
+      },
+      {
+        "seed": 7825,
+        "share": 0,
+        "tier": 2
+      },
+      {
+        "seed": 56441,
+        "share": 0,
+        "tier": 1
+      },
+      {
+        "seed": 32824,
+        "share": 0,
+        "tier": 1
+      }
+    ],
+    "netherlands-2024": [
+      {
+        "seed": 54137,
+        "share": 0.15,
+        "tier": 2
+      },
+      {
+        "seed": 10037,
+        "share": 0.15,
+        "tier": 2
+      },
+      {
+        "seed": 66736,
+        "share": 0.1,
+        "tier": 3
+      },
+      {
+        "seed": 93328,
+        "share": 0.1,
+        "tier": 3
+      },
+      {
+        "seed": 32797,
+        "share": 0.1,
+        "tier": 3
+      }
+    ],
+    "portugal-2020": [
+      {
+        "seed": 26892,
+        "share": 0.275,
+        "tier": 1
+      },
+      {
+        "seed": 55373,
+        "share": 0.158,
+        "tier": 2
+      },
+      {
+        "seed": 3837,
+        "share": 0.175,
+        "tier": 1
+      },
+      {
+        "seed": 9705,
+        "share": 0.192,
+        "tier": 1
+      },
+      {
+        "seed": 35512,
+        "share": 0.233,
+        "tier": 1
+      }
+    ],
+    "portugal-2021": [
+      {
+        "seed": 43245,
+        "share": 0.1,
+        "tier": 3
+      },
+      {
+        "seed": 78559,
+        "share": 0.1,
+        "tier": 3
+      },
+      {
+        "seed": 40506,
+        "share": 0.1,
+        "tier": 3
+      },
+      {
+        "seed": 24098,
+        "share": 0.1,
+        "tier": 3
+      },
+      {
+        "seed": 45721,
+        "share": 0.1,
+        "tier": 3
+      }
+    ],
+    "qatar-2025": [
+      {
+        "seed": 92892,
+        "share": 0.08,
+        "tier": 4
+      }
+    ],
+    "russia-2020": [
+      {
+        "seed": 37981,
+        "share": 0.15,
+        "tier": 2
+      },
+      {
+        "seed": 56188,
+        "share": 0.15,
+        "tier": 2
+      },
+      {
+        "seed": 12907,
+        "share": 0.2,
+        "tier": 1
+      },
+      {
+        "seed": 3677,
+        "share": 0.1,
+        "tier": 3
+      },
+      {
+        "seed": 36531,
+        "share": 0.15,
+        "tier": 1
+      }
+    ],
+    "saudi-arabia-2025": [
+      {
+        "seed": 1,
+        "share": 0.125,
+        "tier": 3
+      },
+      {
+        "seed": 99174,
+        "share": 0.188,
+        "tier": 1
+      },
+      {
+        "seed": 68822,
+        "share": 0.063,
+        "tier": 4
+      },
+      {
+        "seed": 65721,
+        "share": 0.188,
+        "tier": 1
+      },
+      {
+        "seed": 1613,
+        "share": 0.125,
+        "tier": 3
+      }
+    ],
+    "spain-2013": [
+      {
+        "seed": 1,
+        "share": 0.125,
+        "tier": 3
+      },
+      {
+        "seed": 52021,
+        "share": 0.125,
+        "tier": 3
+      },
+      {
+        "seed": 76680,
+        "share": 0.125,
+        "tier": 3
+      },
+      {
+        "seed": 26539,
+        "share": 0.125,
+        "tier": 3
+      },
+      {
+        "seed": 71378,
+        "share": 0.125,
+        "tier": 3
+      }
+    ],
+    "spain-2019": [
+      {
+        "seed": 42094,
+        "share": 0.2,
+        "tier": 1
+      },
+      {
+        "seed": 71632,
+        "share": 0.24,
+        "tier": 1
+      }
+    ],
+    "spain-2020": [
+      {
+        "seed": 27170,
+        "share": 0.15,
+        "tier": 2
+      },
+      {
+        "seed": 79265,
+        "share": 0.167,
+        "tier": 2
+      },
+      {
+        "seed": 8478,
+        "share": 0.133,
+        "tier": 3
+      },
+      {
+        "seed": 1456,
+        "share": 0.167,
+        "tier": 2
+      },
+      {
+        "seed": 32666,
+        "share": 0.125,
+        "tier": 3
+      }
+    ],
+    "spain-2023": [
+      {
+        "seed": 16322,
+        "share": 0.2,
+        "tier": 1
+      },
+      {
+        "seed": 72595,
+        "share": 0.2,
+        "tier": 1
+      },
+      {
+        "seed": 52865,
+        "share": 0.2,
+        "tier": 1
+      }
+    ],
+    "styria-2020": [
+      {
+        "seed": 16244,
+        "share": 0.08,
+        "tier": 1
+      }
+    ],
+    "united-states-2019": [
+      {
+        "seed": 43966,
+        "share": 0,
+        "tier": 4
+      },
+      {
+        "seed": 941,
+        "share": 0.04,
+        "tier": 4
+      },
+      {
+        "seed": 1667,
+        "share": 0.04,
+        "tier": 4
+      },
+      {
+        "seed": 56435,
+        "share": 0.08,
+        "tier": 4
+      },
+      {
+        "seed": 12173,
+        "share": 0,
+        "tier": 1
+      }
+    ],
+    "united-states-2021": [
+      {
+        "seed": 82726,
+        "share": 0.1,
+        "tier": 3
+      },
+      {
+        "seed": 51609,
+        "share": 0.1,
+        "tier": 2
+      },
+      {
+        "seed": 62080,
+        "share": 0.2,
+        "tier": 1
+      },
+      {
+        "seed": 30338,
+        "share": 0.2,
+        "tier": 1
+      },
+      {
+        "seed": 54582,
+        "share": 0.2,
+        "tier": 1
+      }
+    ],
+    "united-states-2022": [
+      {
+        "seed": 84707,
+        "share": 0.192,
+        "tier": 1
+      },
+      {
+        "seed": 11839,
+        "share": 0.15,
+        "tier": 2
+      },
+      {
+        "seed": 7961,
+        "share": 0.15,
+        "tier": 2
+      },
+      {
+        "seed": 91054,
+        "share": 0.15,
+        "tier": 2
+      },
+      {
+        "seed": 32286,
+        "share": 0.142,
+        "tier": 2
+      }
+    ],
+    "united-states-2023": [
+      {
+        "seed": 95940,
+        "share": 0.16,
+        "tier": 2
+      },
+      {
+        "seed": 4524,
+        "share": 0.2,
+        "tier": 1
+      },
+      {
+        "seed": 72098,
+        "share": 0.2,
+        "tier": 1
+      },
+      {
+        "seed": 38021,
+        "share": 0.2,
+        "tier": 1
+      },
+      {
+        "seed": 66122,
+        "share": 0.16,
+        "tier": 2
+      }
+    ],
+    "united-states-2024": [
+      {
+        "seed": 1,
+        "share": 0.05,
+        "tier": 4
+      },
+      {
+        "seed": 73426,
+        "share": 0.15,
+        "tier": 2
+      },
+      {
+        "seed": 43442,
+        "share": 0.15,
+        "tier": 2
+      },
+      {
+        "seed": 57342,
+        "share": 0.15,
+        "tier": 2
+      },
+      {
+        "seed": 3335,
+        "share": 0.15,
+        "tier": 2
+      }
+    ],
+    "united-states-2025": [
+      {
+        "seed": 1,
+        "share": 0.15,
+        "tier": 2
+      },
+      {
+        "seed": 53315,
+        "share": 0.15,
+        "tier": 2
+      },
+      {
+        "seed": 83146,
+        "share": 0.15,
+        "tier": 2
+      },
+      {
+        "seed": 35249,
+        "share": 0.15,
+        "tier": 2
+      },
+      {
+        "seed": 49464,
+        "share": 0.15,
+        "tier": 2
+      }
+    ]
+  }
+}

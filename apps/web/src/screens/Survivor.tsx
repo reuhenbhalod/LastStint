@@ -7,7 +7,7 @@
 // in progress is kept (its id here, the race in its own save slot): leaving a race for the menu,
 // or a refresh, lands on the lobby with only a way back to it, never a new run.
 
-import type { RaceModel } from '@laststint/sim';
+import type { RaceModel, RivalPolicy } from '@laststint/sim';
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Disclaimer } from '../components/Disclaimer.js';
 import { ChequeredIcon, FlagIcon, OvertakeIcon } from '../components/Icons.js';
@@ -269,8 +269,8 @@ function RoundRace({
 }) {
   const cur = run.current as NonNullable<SurvivorState['current']>;
   const provider = useMemo(
-    () => new SurvivorProvider(run.runId, cur.round, cur.raceId, cur.seed),
-    [run.runId, cur.round, cur.raceId, cur.seed],
+    () => new SurvivorProvider(run.runId, cur.round, cur.raceId, cur.seed, cur.rivalPolicy),
+    [run.runId, cur.round, cur.raceId, cur.seed, cur.rivalPolicy],
   );
   const game = useGame(provider, undefined, RACE_KEY);
   // The race in the driver's team colours (game/teamTheme.ts).
@@ -409,6 +409,33 @@ function RoundRace({
   );
 }
 
+/** What each tier's rival does (docs/gauntlet-ramp-spec.md). */
+const TIER_RIVAL: Record<RivalPolicy, string> = {
+  standard: 'Rival: covers your undercut when its own stop is close.',
+  'standard-plus': 'Rival: covers your undercut from up to 7 laps out.',
+  smart: 'Rival: covers your undercut, overcuts a stop it lets go, and times the switch to wets.',
+  expert: 'Rival: plans its own race against yours.',
+};
+
+/** The ramp's tier of the next race: every three rounds the races get harder and the rival
+ * smarter, to tier 4 from round 10. */
+export function TierBadge({ current }: { current: SurvivorState['current'] }) {
+  if (!current) return null;
+  const tier = current.tier ?? 1;
+  const rival = current.rivalPolicy ?? 'standard';
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-[13px] text-[#C3C8D8]">
+      <span
+        className="rounded-full bg-[color-mix(in_srgb,var(--fl-amber)_18%,transparent)] px-3 py-1 font-bold text-[var(--fl-amber)]"
+        data-testid="gauntlet-tier"
+      >
+        Tier {tier} of 4
+      </span>
+      <span>{TIER_RIVAL[rival]}</span>
+    </div>
+  );
+}
+
 /** The brief before a race that no result leads into: round 1 of a run, or a round come back
  * to before its race began. The same race brief as between rounds, and the way into the race. */
 function Brief({ run, onGo }: { run: SurvivorState; onGo: () => void }) {
@@ -432,11 +459,15 @@ function Brief({ run, onGo }: { run: SurvivorState; onGo: () => void }) {
           <p className="m-0 text-[14px] text-[#A9B0C6]">
             You pick a race plan first, then make the big calls as they come.
           </p>
+          <p className="m-0 text-[14px] text-[#A9B0C6]">
+            Every three wins, the races get harder and your rival gets smarter.
+          </p>
         </div>
       }
       right={
         <div className={PANEL}>
           <p className={`${EYEBROW} text-[var(--fl-amber)]`}>Up next · round {round}</p>
+          <TierBadge current={run.current} />
           {model ? (
             <RaceBrief model={model} />
           ) : (
@@ -483,6 +514,7 @@ function Between({
       right={
         <div className={PANEL}>
           <p className={`${EYEBROW} text-[var(--fl-amber)]`}>Next · round {round}</p>
+          <TierBadge current={run.current} />
           {next ? (
             <RaceBrief model={next} />
           ) : (

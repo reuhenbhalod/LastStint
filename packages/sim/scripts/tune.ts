@@ -32,6 +32,7 @@ import {
   type RaceModel,
   type RacePlan,
   type Run,
+  type RunOptions,
   answerMoment,
   boxCall,
   classify,
@@ -64,6 +65,10 @@ const PATHS = Number(flag('--paths') ?? 120);
 const write = args.includes('--write');
 const survivorN = flag('--survivor') ? Number(flag('--survivor')) : 0;
 const TARGET = Number(flag('--target') ?? 0.15);
+/** --rival: the rival policy every path plays against (the Gauntlet ramp's check; default
+ * standard, the Daily's and Gauntlet's tuning). */
+const RIVAL = flag('--rival') as RunOptions['rivalPolicy'] | undefined;
+const opts = (): RunOptions => ({ decisions: [], ...(RIVAL ? { rivalPolicy: RIVAL } : {}) });
 /** Random-play win shares a tuned race may have. */
 const BAND = [0.03, 0.35] as const;
 /** Good-player runs to try (they grade every call, about half a second each). */
@@ -149,7 +154,7 @@ function play(
   plan: RacePlan | null = null,
   replan?: (run: Run, rest: RacePlan) => RacePlan | null,
 ) {
-  const run = initRun(model, seed, { decisions: [] });
+  const run = initRun(model, seed, opts());
   const takeover = model.race.takeoverLap;
   let calls = plan ? planCalls(plan, takeover, 'standard') : [];
   if (plan) decide(run, { lap: takeover + 1, kind: 'plan', ...plan });
@@ -244,7 +249,7 @@ function betterPlan(run: Run, rest: RacePlan): RacePlan | null {
 
 /** The good player: the best-graded plan, then the best-graded option at every call. */
 function goodPlay(model: RaceModel, seed: number, moments: DecisionMoment[]) {
-  const start = initRun(model, seed, { decisions: [] });
+  const start = initRun(model, seed, opts());
   const plans = enginePlans(start);
   const g = gradeMoment(
     start,
@@ -302,6 +307,27 @@ const sample = paths(moments, PATHS);
 const realPos = model.realResult.indexOf(model.userSide) + 1;
 const rivalPos = model.realResult.indexOf(model.rival) + 1;
 const realWins = realPos > 0 && realPos < rivalPos;
+
+if (args.includes('--shares')) {
+  // The Gauntlet ramp (docs/gauntlet-ramp-spec.md): each of the race's Gauntlet seeds' random-play
+  // win share, as one JSON line (scripts/gauntlet-ramp.ts sorts them into tiers).
+  const pools = JSON.parse(readFileSync(join(repo, 'data', 'pools.json'), 'utf8')) as {
+    survivor: Record<string, number[]>;
+  };
+  const own = pools.survivor[raceId];
+  if (!own) throw new Error(`${raceId} is not a Gauntlet race`);
+  // --only: just these seeds (the ramp's good-play check).
+  const only = flag('--only')?.split(',').map(Number);
+  const picked = only ? own.filter((s) => only.includes(s)) : own;
+  // --good: also play the good player on each seed (it grades every call: slower).
+  const shares = picked.map((s) => ({
+    seed: s,
+    share: trial(model, s, sample).share,
+    ...(args.includes('--good') ? { good: goodPlay(model, s, moments).win } : {}),
+  }));
+  console.log(JSON.stringify({ raceId, shares }));
+  process.exit(0);
+}
 
 const seeds = [model.race.seed];
 const pick = mulberry32(raceId.split('').reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7));

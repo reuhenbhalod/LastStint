@@ -57,7 +57,17 @@ export function runState(o: {
     rounds: o.rounds,
     meanScore: o.meanScore ?? 0,
     current:
-      o.round === null ? null : { round: o.round, raceId: race.race.id, seed: race.race.seed },
+      o.round === null
+        ? null
+        : {
+            round: o.round,
+            raceId: race.race.id,
+            seed: race.race.seed,
+            // The ramp's tier (docs/gauntlet-ramp-spec.md); the standard rival keeps the mock's
+            // races the same at every round.
+            tier: Math.min(4, Math.ceil(o.round / 3)),
+            rivalPolicy: 'standard',
+          },
     history: o.history ?? [],
     ...(o.rank ? { rank: o.rank, total: o.total } : {}),
   };

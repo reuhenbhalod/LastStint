@@ -9,11 +9,26 @@
 //                                          and the next race or the run's summary
 //   GET  /api/survivor/leaderboard         the best runs, all time and this week
 
-import { GRADE_SAMPLES, type RaceModel, VerifyError, verifyRun } from '@laststint/sim';
+import {
+  GRADE_SAMPLES,
+  type RaceModel,
+  type RivalPolicy,
+  VerifyError,
+  verifyRun,
+} from '@laststint/sim';
 import { displayName } from './names.js';
 import { DISPLAY_NAME, NOT_HIDDEN } from './players.js';
 import { SURVIVOR_POOL } from './pools.js';
 import { getRace } from './races.js';
+import {
+  GAUNTLET_RAMP,
+  type Ramp,
+  TOP_TIER,
+  replayOf,
+  rivalFor,
+  seedsAt,
+  tierFor,
+} from './ramp.js';
 import { type StoredResult, stored } from './results.js';
 import { ApiError, isAnonId } from './runs.js';
 
@@ -40,6 +55,7 @@ interface RoundRow {
   won: number | null;
   finish_position: number | null;
   result: string | null;
+  rival_policy: RivalPolicy | null;
 }
 
 /** A race to play: what the game loads. */
@@ -47,6 +63,9 @@ export interface SurvivorRace {
   round: number;
   raceId: string;
   seed: number;
+  /** The ramp's tier (1–4) and its rival (docs/gauntlet-ramp-spec.md). */
+  tier: number;
+  rivalPolicy: RivalPolicy;
 }
 
 export interface SurvivorRound {
@@ -77,21 +96,36 @@ function randomInt(n: number): number {
 }
 
 /**
- * The next race for a run: any survivor race the run hasn't played, at random (once all are
- * played, any but the last one), with one of its seeds at random.
+ * The next race for a run at its tier (the Gauntlet ramp): a race the run hasn't played with a
+ * seed at that tier, at random, and one of those seeds at random. When no unplayed race has a
+ * seed at the tier, the nearest harder tier, then the nearest easier one; once every race is
+ * played, any but the last one, the same way.
  */
 export function dealRace(
   played: string[],
   pool: Readonly<Record<string, number[]>> = SURVIVOR_POOL,
+  tier = 1,
+  ramp: Ramp = GAUNTLET_RAMP,
 ): { raceId: string; seed: number } {
   const all = Object.keys(pool);
   if (all.length === 0) throw new ApiError(503, 'no-survivor-races', 'no survivor races yet');
-  let left = all.filter((id) => !played.includes(id));
-  if (left.length === 0) left = all.filter((id) => id !== played.at(-1));
-  if (left.length === 0) left = all;
-  const raceId = left[randomInt(left.length)] as string;
-  const seeds = pool[raceId] as number[];
-  return { raceId, seed: seeds[randomInt(seeds.length)] as number };
+  const order = [tier];
+  for (let t = tier + 1; t <= TOP_TIER; t++) order.push(t);
+  for (let t = tier - 1; t >= 1; t--) order.push(t);
+  const fresh = all.filter((id) => !played.includes(id));
+  const notLast = all.filter((id) => id !== played.at(-1));
+  for (const left of [fresh, notLast, all]) {
+    for (const t of order) {
+      const at = left
+        .map((id) => ({ id, seeds: seedsAt(ramp, id, pool[id] as number[], t) }))
+        .filter((r) => r.seeds.length > 0);
+      if (at.length === 0) continue;
+      const pick = at[randomInt(at.length)] as { id: string; seeds: number[] };
+      return { raceId: pick.id, seed: pick.seeds[randomInt(pick.seeds.length)] as number };
+    }
+  }
+  // A pool whose races have no seeds (never in data/pools.json).
+  throw new ApiError(503, 'no-survivor-races', 'no survivor seeds');
 }
 
 /** Won: finished, not disqualified, ahead of the rival (the goal of a beat or defend race). */
@@ -111,16 +145,18 @@ async function addRound(
   played: string[],
   pool: Pool,
 ) {
-  const { raceId, seed } = dealRace(played, pool);
+  const tier = tierFor(round);
+  const rivalPolicy = rivalFor(tier);
+  const { raceId, seed } = dealRace(played, pool, tier);
   const race = await getRace(raceId);
   if (!race) throw new ApiError(503, 'model-missing', `race ${raceId} is not bundled`);
   await db
     .prepare(
-      'INSERT INTO survivor_rounds (run_id, round, race_id, seed, model_hash) VALUES (?, ?, ?, ?, ?)',
+      'INSERT INTO survivor_rounds (run_id, round, race_id, seed, model_hash, rival_policy) VALUES (?, ?, ?, ?, ?, ?)',
     )
-    .bind(runId, round, raceId, seed, race.hash)
+    .bind(runId, round, raceId, seed, race.hash, rivalPolicy)
     .run();
-  return { round, raceId, seed };
+  return { round, raceId, seed, tier, rivalPolicy };
 }
 
 async function getRun(db: D1Database, runId: string, anonId: string): Promise<RunRow> {
@@ -168,7 +204,13 @@ export async function survivorState(db: D1Database, run: RunRow): Promise<Surviv
     meanScore: run.rounds ? run.score_sum / run.rounds : 0,
     current:
       run.status === 'live' && open
-        ? { round: open.round, raceId: open.race_id, seed: open.seed }
+        ? {
+            round: open.round,
+            raceId: open.race_id,
+            seed: open.seed,
+            tier: tierFor(open.round),
+            rivalPolicy: open.rival_policy ?? 'standard',
+          }
         : null,
     history: rows
       .filter((r) => r.won !== null)
@@ -224,7 +266,14 @@ export async function submitRound(
 
   let result: StoredResult;
   try {
-    const v = verifyRun(race.model, open.seed, decisions, GRADE_SAMPLES, grades ?? null);
+    const v = verifyRun(
+      race.model,
+      open.seed,
+      decisions,
+      GRADE_SAMPLES,
+      grades ?? null,
+      replayOf(open.rival_policy),
+    );
     result = stored(
       { date: run.started_at.slice(0, 10), number: open.round, race_id: open.race_id },
       v,

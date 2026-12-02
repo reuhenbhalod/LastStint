@@ -175,6 +175,8 @@ test.describe('starting a run', () => {
     await expect(page.getByRole('heading', { name: 'Round 1', level: 1 })).toBeVisible();
     await expect(page.getByText('Your run starts here')).toBeVisible();
     await expect(page.getByText('Up next · round 1')).toBeVisible();
+    await expect(page.getByTestId('gauntlet-tier')).toHaveText('Tier 1 of 4');
+    await expect(page.getByText('Every three wins, the races get harder')).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Abu Dhabi 2021', level: 2 })).toBeVisible();
     await expect(page.getByText(/laps to run/)).toBeVisible();
     await expect(page.getByRole('img', { name: /Round 1's gantry is ahead/ })).toBeVisible();

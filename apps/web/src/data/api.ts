@@ -1,7 +1,7 @@
 // The Worker's response shapes (docs/api.md) and the calls the game makes. The client sends
 // calls and its grades, never a score; these are the server's numbers.
 
-import type { Band, ClaimedGrade, Decision, OptionGrade } from '@laststint/sim';
+import type { Band, ClaimedGrade, Decision, OptionGrade, RivalPolicy } from '@laststint/sim';
 import { apiGet, apiPost } from '../api.js';
 
 export { ApiError } from '../api.js';
@@ -112,7 +112,15 @@ export interface SurvivorState {
   status: 'live' | 'over';
   rounds: number;
   meanScore: number;
-  current: { round: number; raceId: string; seed: number } | null;
+  /** The race to play now; `tier` and `rivalPolicy` are the Gauntlet ramp's (absent from an
+   * older Worker: tier 1, standard). */
+  current: {
+    round: number;
+    raceId: string;
+    seed: number;
+    tier?: number;
+    rivalPolicy?: RivalPolicy;
+  } | null;
   history: Array<{
     round: number;
     raceId: string;

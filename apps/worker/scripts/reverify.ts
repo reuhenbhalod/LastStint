@@ -18,10 +18,11 @@
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { RaceModel } from '@laststint/sim';
+import { GRADE_SAMPLES, type RaceModel, type RivalPolicy } from '@laststint/sim';
 import { withErasOverlay } from '../src/erasOverlay.js';
 import { modelHash } from '../src/hash.js';
 import { ERAS_OVERLAYS } from '../src/races.gen.js';
+import { replayOf } from '../src/ramp.js';
 import {
   type UnverifiedAttempt,
   type UnverifiedRun,
@@ -107,11 +108,12 @@ const rounds = query<{
   result: string;
   score: number;
   won: number;
+  rival_policy: RivalPolicy | null;
   started_at: string;
 }>(
   target,
   `SELECT s.run_id, s.round, s.race_id, s.seed, s.model_hash, s.decisions, s.result, s.score,
-     s.won, r.started_at
+     s.won, s.rival_policy, r.started_at
    FROM survivor_rounds s JOIN survivor_runs r ON r.id = s.run_id
    WHERE s.verified = 0 AND s.won IS NOT NULL ORDER BY s.submitted_at`,
 );
@@ -123,15 +125,20 @@ for (const r of rounds) {
     console.warn(`survivor ${r.run_id} round ${r.round}: ${r.race_id} changed, skipped`);
     continue;
   }
-  const check = recheckRun(model, {
-    id: r.run_id,
-    date: r.started_at.slice(0, 10),
-    number: r.round,
-    race_id: r.race_id,
-    seed: r.seed,
-    decisions: r.decisions,
-    result: r.result,
-  });
+  const check = recheckRun(
+    model,
+    {
+      id: r.run_id,
+      date: r.started_at.slice(0, 10),
+      number: r.round,
+      race_id: r.race_id,
+      seed: r.seed,
+      decisions: r.decisions,
+      result: r.result,
+    },
+    GRADE_SAMPLES,
+    replayOf(r.rival_policy),
+  );
   const where = `run_id = '${r.run_id}' AND round = ${r.round}`;
   if (check.correct) {
     roundsOk++;

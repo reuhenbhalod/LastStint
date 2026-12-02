@@ -9,6 +9,7 @@ import {
   type RaceModel,
   type RaceResult,
   type Run,
+  type RunOptions,
   type RunScore,
   answerMoment,
   autoAnswered,
@@ -58,10 +59,15 @@ export function playDailyRace(
     between?: (run: Run) => void;
     onLap?: (run: Run) => void;
     onRuleWarning?: (run: Run) => void;
+    /** The rival's policy (a Gauntlet ramp tier's; absent: standard). */
+    rivalPolicy?: RunOptions['rivalPolicy'];
   } = {},
 ): DailyRaceResult {
   // `decisions: []` makes the user's car player-controlled and the rival reactive.
-  const run = initRun(model, seed, { decisions: [] });
+  const run = initRun(model, seed, {
+    decisions: [],
+    ...(options.rivalPolicy ? { rivalPolicy: options.rivalPolicy } : {}),
+  });
   const moments = [...model.decisionMoments].sort((a, b) => a.lap - b.lap);
   const calls: PlayedCall[] = [];
   const grades: ClaimedGrade[] = [];
