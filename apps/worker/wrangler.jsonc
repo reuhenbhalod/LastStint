@@ -9,12 +9,14 @@
   "main": "src/index.ts",
   "compatibility_date": "2026-10-13",
 
-  // Addresses. The API answers on the game's domain under /api (laststint.com is a zone in this
-  // account; the website, apps/web, holds the domain itself, and this more specific route runs
-  // in front of it) and still on https://pitwall.boxboxbox.workers.dev. workers_dev must be
-  // spelled out: it defaults to false once a route is set.
+  // Addresses. The API answers on the game's domain under /api and still on
+  // https://pitwall.boxboxbox.workers.dev. The domain route (laststint.com/api/*, a zone in this
+  // account; it runs in front of the website, apps/web, which holds the domain itself) is NOT
+  // listed here: with a route in this file `wrangler dev` and the browser flows see the Worker's
+  // own address as laststint.com and hand out race-model links to production. The `deploy`
+  // script passes it instead (package.json: --route). workers_dev is spelled out because it
+  // defaults to false once a route is set.
   "workers_dev": true,
-  "routes": [{ "pattern": "laststint.com/api/*", "zone_name": "laststint.com" }],
 
   // D1 database. Create it once with:
   //   npx wrangler d1 create pitwall-db
@@ -67,9 +69,7 @@
   "env": {
     "staging": {
       "name": "pitwall-staging",
-      // routes and workers_dev are inherited: staging stays off the domain, on workers.dev only.
       "workers_dev": true,
-      "routes": [],
       // Versus mode's rooms: Durable Object bindings aren't inherited into an env either.
       "durable_objects": { "bindings": [{ "name": "VERSUS", "class_name": "VersusRoom" }] },
       "d1_databases": [
