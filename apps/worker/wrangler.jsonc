@@ -9,6 +9,13 @@
   "main": "src/index.ts",
   "compatibility_date": "2026-10-13",
 
+  // Addresses. The API answers on the game's domain under /api (laststint.com is a zone in this
+  // account; the website, apps/web, holds the domain itself, and this more specific route runs
+  // in front of it) and still on https://pitwall.boxboxbox.workers.dev. workers_dev must be
+  // spelled out: it defaults to false once a route is set.
+  "workers_dev": true,
+  "routes": [{ "pattern": "laststint.com/api/*", "zone_name": "laststint.com" }],
+
   // D1 database. Create it once with:
   //   npx wrangler d1 create pitwall-db
   // then paste the returned database_id below.
@@ -27,12 +34,12 @@
   // Daily queue-check cron (Implementation Plan 4.6) — handled by scheduled() in src/index.ts.
   "triggers": { "crons": ["0 9 * * *"] },
 
-  // The website's origin, allowed to call /api/* (CORS): the pitwall-web Worker (apps/web).
-  // Local dev (localhost:5173) is always allowed.
+  // The website's origins, comma-separated, allowed to call /api/* (CORS): the domain and the
+  // pitwall-web Worker's own address (apps/web). Local dev (localhost:5173) is always allowed.
   // GOOGLE_CLIENT_ID: the Google OAuth client for sign-in (public; not a secret). Its
   // authorized origins are the website and http://localhost:5173.
   "vars": {
-    "WEB_ORIGIN": "https://pitwall-web.boxboxbox.workers.dev",
+    "WEB_ORIGIN": "https://laststint.com,https://pitwall-web.boxboxbox.workers.dev",
     "GOOGLE_CLIENT_ID": "318278030629-s860fnjjpk6ihcn4iubjqiakf8vu0pqi.apps.googleusercontent.com",
     // Auth0 (docs/auth0-spec.md): set, sign-in takes Auth0 ID tokens instead of Google's.
     "AUTH0_DOMAIN": "dev-umxcdh2y62l4e0gy.us.auth0.com",
@@ -60,6 +67,9 @@
   "env": {
     "staging": {
       "name": "pitwall-staging",
+      // routes and workers_dev are inherited: staging stays off the domain, on workers.dev only.
+      "workers_dev": true,
+      "routes": [],
       // Versus mode's rooms: Durable Object bindings aren't inherited into an env either.
       "durable_objects": { "bindings": [{ "name": "VERSUS", "class_name": "VersusRoom" }] },
       "d1_databases": [

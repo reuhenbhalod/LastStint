@@ -97,7 +97,9 @@ app.use(
   cors({
     origin: (origin, c) => {
       const allowed = [...DEV_ORIGINS];
-      if (c.env.WEB_ORIGIN) allowed.push(c.env.WEB_ORIGIN);
+      // WEB_ORIGIN may list several origins, comma-separated (the domain and workers.dev).
+      if (c.env.WEB_ORIGIN)
+        for (const o of String(c.env.WEB_ORIGIN).split(',')) allowed.push(o.trim());
       return allowed.includes(origin) ? origin : null;
     },
     allowMethods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
