@@ -95,14 +95,33 @@ CREATE TABLE events (
 
 CREATE INDEX events_day ON events (day, kind, mode);
 CREATE INDEX events_anon ON events (anon_id, day);
+
+-- Events stored per UTC day, kept by a trigger, so the global daily cap (T2) is one primary-key
+-- read instead of a COUNT over the day's rows.
+CREATE TABLE event_days (
+  day  TEXT PRIMARY KEY,
+  n    INTEGER NOT NULL
+);
+
+CREATE TRIGGER events_count AFTER INSERT ON events BEGIN
+  INSERT INTO event_days (day, n) VALUES (NEW.day, 1)
+    ON CONFLICT (day) DO UPDATE SET n = n + 1;
+END;
 ```
 
 - **No player column.** An anonId is resolved when the admin page reads it, not when the event
   is written. A browser that signs in later then counts as the account for its earlier events
   too, the same way `runs` work today.
 - **`page`, not a URL:** only the name `routeOf` already gives a path (`apps/web/src/App.tsx`).
-- **Retention:** the nightly cron (`scheduled` in `apps/worker/src/index.ts`) deletes events
-  older than 400 days (`DELETE FROM events WHERE day < ?`).
+- **Retention (production only):** the nightly cron (`scheduled` in `apps/worker/src/index.ts`)
+  deletes events older than `EVENTS_KEEP_DAYS = 395` days (about 13 months;
+  `DELETE FROM events WHERE day < ?`, and the same for `event_days`).
+  - One constant in `apps/worker/src/events.ts`, used by the cron and its test. The privacy copy
+    (T6) says "about 13 months"; a worker test reads `Legal.tsx` (`?raw`) and checks the copy
+    still says it, and that 395 days is within 13 months ± 1 week.
+  - The delete runs in its own `try/catch` inside `ctx.waitUntil`, next to `checkQueue`, so a
+    failure is logged and never stops the queue check.
+  - Staging has no cron (`"crons": []`), so retention only runs in production.
 
 ## T2. The ingest endpoint
 
@@ -123,38 +142,67 @@ CREATE INDEX events_anon ON events (anon_id, day);
   }
   ```
 
+- **Order:** the rate limiter is checked first, before the body is read (as `RUNS_LIMITER` is
+  on `/api/runs`), then the body size, then the JSON, then the fields.
 - **Validation (400 `bad-request` on any failure, nothing stored):**
-  - The anonId must pass `isAnonId`, and `kind`, `mode`, `page` and `device` must be in their
-    lists.
+  - The body must parse to a JSON object (not an array, string, number or null).
+  - The anonId must pass `isAnonId`, and `kind`, `mode`, `page` and `device` must be strings of
+    at most 20 characters and in their lists.
   - A start or finish has a mode; a visit has none.
   - `ref` must be lower-case `^[a-z0-9-]+(\.[a-z0-9-]+)+$` and at most 100 characters (so a path,
     port or query can never be stored). Otherwise it's dropped (stored NULL), and the event is
-    still kept.
+    still kept. A `ref` that is one of the site's own hosts (the hosts of `WEB_ORIGIN`, with a
+    leading `www.` removed) is also stored NULL: the custom domain and the `workers.dev` address
+    would otherwise refer each other.
   - Unknown fields are ignored.
+  - **Origin:** the Worker doesn't enforce CORS on the server (a request from an origin that
+    isn't allowed still runs; the browser just can't read the answer). An event from such an
+    origin is stored like any other; the caps below bound it.
 - **Country:** `countryOf(c.req.raw)` reads `request.cf?.country`. It keeps the value only if it
   matches `^[A-Z0-9]{2}$`, else NULL (local dev and tests have no `cf`).
 - **Time:** `at` and `day` come from `Date.now()` on the Worker (the flows' test clock applies);
   the client sends no time.
-- **Caps** (counted with `events_anon`, one `SELECT COUNT(*) ... WHERE anon_id = ? AND day = ?`
-  grouped by kind):
-  - at most **50 visits** and **300 events of any kind** per anonId per UTC day
-  - over a cap: answer **204** without storing (a spammer learns nothing)
+- **Caps:**
+  - at most **50 visits** and **300 events of any kind** per anonId per UTC day (counted with
+    `events_anon`)
+  - at most **`EVENTS_PER_DAY = 20000` events in all** per UTC day (read from `event_days`, one
+    primary-key row). 20,000 is far above today's traffic and bounds the table at about 8 million
+    rows over the retention period.
+  - The caps and the insert are **one statement**, so concurrent pings can't overshoot:
+    `INSERT INTO events (...) SELECT ?, ?, ... WHERE COALESCE((SELECT n FROM event_days WHERE
+    day = ?), 0) < ? AND (SELECT COUNT(*) FROM events WHERE anon_id = ? AND day = ?) < 300 AND
+    (? <> 'visit' OR (SELECT COUNT(*) FROM events WHERE anon_id = ? AND day = ? AND kind =
+    'visit') < 50)`. `meta.changes` says whether it was stored.
+  - over a cap: answer **204** without storing (a spammer learns nothing). Reaching the global cap
+    logs one `console.error` per isolate per day ("events: daily cap reached").
+- **The numbers are approximate and can be spoofed.** The endpoint is public and needs no
+  sign-in, so anyone can post made-up events with random anonIds (any UUID passes `isAnonId`,
+  so the per-anonId caps only stop a careless client). The per-IP limiter and the global daily
+  cap bound the damage; they don't make the numbers trustworthy. The Overview says so in its
+  footnote.
 - **Rate limit:** an optional `EVENTS_LIMITER` (`RateLimit`) binding, keyed by
-  `cf-connecting-ip` like `RUNS_LIMITER`, allows 60 a minute.
+  `cf-connecting-ip` like `RUNS_LIMITER`, allows 60 a minute. It's checked before the body is
+  read.
   - Over the limit: 429 `rate-limited`.
-  - The IP is used for that moment only and never written.
-  - Set in `wrangler.jsonc` top-level `ratelimits` (`namespace_id` `"4102"`). Staging keeps
-    `ratelimits: []`, and local and tests run without it.
+  - The IP is used by the limiter for that moment only and is never written by the app.
+  - Set in `wrangler.jsonc` top-level `ratelimits` with a namespace of its own,
+    `namespace_id` `"4103"` (`"4101"` is `RUNS_LIMITER`; `"4102"` is kept for the staging
+    `RUNS_LIMITER` example in the staging comment). Staging keeps `ratelimits: []`, and the code
+    skips the limiter when it's unbound. The worker tests run with the binding (they read
+    `wrangler.jsonc`), so they send each request from its own IP.
 - **Success:** 204, empty body.
 - **CORS:** the existing `/api/*` CORS middleware applies unchanged. A `text/plain` POST is a
-  simple request, so `sendBeacon` and `fetch` need no preflight, and the response is never read.
+  simple request, so `fetch` needs no preflight, and the response is never read. `fetch` is
+  sent with `credentials: 'omit'`, so the response needs no `Access-Control-Allow-Credentials`
+  (T3).
 - **Never fails the app:** the client ignores every answer (T3). The Worker wraps the insert so
   a database error is logged (`console.error`) and answered 204, never 500. The page doesn't
   care either way.
 
 ## T3. What the web app sends, and from where
 
-**New file `apps/web/src/data/track.ts`** (pure helpers plus one sender):
+**New file `apps/web/src/data/track.ts`** (pure helpers plus one sender). It imports `apiUrl`
+from `apps/web/src/api.ts` and `anonId` from `apps/web/src/data/player.ts`.
 - `deviceClass(nav, screen)`:
   - **tablet:** an iPad, Android without "Mobile", or a Mac with `maxTouchPoints > 1` (iPadOS
     reports as a Mac).
@@ -165,10 +213,20 @@ CREATE INDEX events_anon ON events (anon_id, day);
   - the hostname of `document.referrer`, lower case, a leading `www.` removed
   - null when there's no referrer, it can't be parsed, or it's this site (`location.hostname`)
 - `send(ping)`:
-  - `navigator.sendBeacon(apiUrl('/api/events'), new Blob([JSON.stringify(ping)], { type: 'text/plain' }))`
-  - if `sendBeacon` is missing or returns false:
-    `fetch(apiUrl('/api/events'), { method: 'POST', body, keepalive: true, headers: { 'Content-Type': 'text/plain' } }).catch(() => {})`
-  - the whole thing in `try/catch`; it never throws and is never awaited
+  - primary: `fetch(apiUrl('/api/events'), { method: 'POST', body, keepalive: true,
+    credentials: 'omit', mode: 'cors', headers: { 'Content-Type': 'text/plain' } }).catch(() => {})`.
+    Production web and API are on different origins, and `sendBeacon` always sends credentials,
+    so a beacon would log a CORS error on every ping (the response has no
+    `Access-Control-Allow-Credentials`).
+  - fallback: `navigator.sendBeacon(url, new Blob([body], { type: 'text/plain' }))`, only when
+    `fetch` is missing or throws synchronously.
+  - the whole thing in `try/catch`, and deferred with `queueMicrotask` (or a timeout when that's
+    missing): it **never throws, never blocks** rendering or a click, and is never awaited.
+  - **Skipped in a dev build pointed at a remote API** (`import.meta.env.DEV` and
+    `VITE_API_BASE` set, i.e. `pnpm dev:live`): `localhost:5173` is always in the Worker's CORS
+    list, so the owner's local play against production would count as real players. Plain
+    `pnpm dev` (proxy to the local Worker) still sends, so S3's local check can see the events
+    (see "Review notes" for why the reviewer's blanket `DEV` skip isn't used).
 - `trackVisit(page)`:
   - once per page load (a module flag), skipped for `page === 'admin'`
   - sends `{ anonId: anonId(), kind: 'visit', page, device, ref }`
@@ -185,7 +243,13 @@ CREATE INDEX events_anon ON events (anon_id, day);
 | start / finish: tutorial | `screens/Tutorial.tsx` | `useRaceTracking('tutorial', phase)` |
 | start / finish: Versus | `screens/Versus.tsx` | `useVersusTracking(view.room?.phase)` |
 
-**New file `apps/web/src/game/useRaceTracking.ts`:**
+**New file `apps/web/src/game/useRaceTracking.ts`** (imports `Phase` from
+`apps/web/src/state/machine.ts`: `intro | planning | racing | decision | finished | submitting |
+results`, and `RoomPhase` from `@laststint/sim`):
+- The hooks send from a `useEffect` after the phase change has rendered, never during render.
+- **A start is a transition seen on this page load.** A reload mid-race sends nothing; a
+  reload on the intro, or "New attempt" in the same page load, then racing again, sends a second
+  start. Starts therefore count race starts per page load, not distinct races.
 - `raceEvent(prev, next)` (pure) returns:
   - `'start'` when the phase goes from `intro` or `planning` into `racing`
   - `'finish'` when it goes from `racing` or `decision` into `finished`
@@ -209,10 +273,26 @@ with every query in one `db.batch`. Days are UTC.
   COALESCE((SELECT player_id FROM player_ids WHERE anon_id = x), x)
   ```
 
-  An account's own ID is linked to itself, so a signed-in browser resolves the same way.
+  An account's own ID is linked to itself, so a signed-in browser resolves the same way. The
+  lookup is on `player_ids`' primary key (`anon_id`), one index probe per row.
+- **`era_attempts.player_id`** is already an account ID or an anonId (Eras keys by player). It
+  goes through the same `COALESCE` lookup, so it keys the same way as `runs` and `events`.
 - **A player** is a key with any play activity (a start or a finish) in the window.
 - **With an account:** the key is in `players`. **Anonymous:** it isn't.
+- **Hidden accounts** (`players.hidden = 1`) are counted and listed like any other, with a
+  "Hidden" tag in the recent list: hiding only keeps a name off the leaderboards, the person
+  still plays.
 - **A visitor** is a key with a visit event in the window.
+- **What a key is, and isn't** (said on the page in a note under the player tiles):
+  - One person on two browsers or devices that aren't signed in counts as two players until they
+    sign in on both. Clearing site data makes a new anonId, so a new player.
+  - Keys resolve when the page is read. When an anonymous browser signs in later, its earlier
+    plays move from "without an account" to "with an account" in past windows too, so past
+    numbers can shift.
+  - **Distinct-player counts use the union** of the stored tables and the events (below). A
+    per-mode "players" figure for Daily, for example, mixes `runs` finishers (all history) with
+    event starters (since tracking), while that mode's start and finish counts each come from one
+    source. A player count and a play count can therefore come from different sources.
 
 **Play activity (history merged)** is one CTE, `activity(anon, at, mode, kind)`:
 
@@ -238,8 +318,21 @@ Then `keyed` adds the player key and the day (`substr(at, 1, 10)`).
 
   The Versus row also shows `versus_matches` (matches stored, no player IDs: they count matches,
   never players).
-- **The funnel** uses events only (visit → start → finish need the same keys and the same
-  period), from `trackingFrom`.
+- **The funnel** uses events only, over the last 30 days (from `trackingFrom` when that's
+  later), as a **cohort**:
+  - visitors: the keys with a visit in the window
+  - starters: those visitors with a start (any mode, or the row's mode) in the window
+  - finishers: those visitors with a finish in the window
+  - So every step is a subset of the one before, and no share passes 100%. A key that started
+    but whose visit fell outside the window (or was capped) isn't in the funnel; it still counts
+    as a player.
+  - Per mode: starters and finishers of that mode among the visitors. **Finish rate** =
+    finishers ÷ starters of the same row (— when there are no starters).
+- **Cost:** every aggregate is computed in SQL once per request (no cache: the page is
+  admin-only and opened by hand). New/returning needs each active key's first activity ever,
+  which reads the stored tables and `events` once; `events` reads keep the `kind IN ('start',
+  'finish')` filter so visits aren't scanned for play activity. `recent` **selects the 200
+  keys first** (by last seen), then aggregates plays per mode for those keys only.
 
 **Response:**
 
@@ -248,7 +341,8 @@ type Mode = 'daily' | 'gauntlet' | 'eras' | 'versus' | 'practice' | 'tutorial';
 
 interface AdminOverview {
   today: string;                       // UTC date
-  /** First day with any event: visit and funnel numbers start here. null: none yet. */
+  /** MIN(day) over events: the oldest event kept. Visit and funnel numbers start here (it
+   * moves forward once retention deletes old events). null: none yet. */
   trackingFrom: string | null;
   /** Today, 7 days (today and the 6 before) and 30 days. */
   windows: Array<{
@@ -280,14 +374,16 @@ interface AdminOverview {
     finishes30: number;
     matches30?: number;         // versus only
   }>;
-  /** The last 30 days, oldest first, every day present (zeros filled). */
+  /** The last 30 days, oldest first, every day present. Players come from the stored tables
+   * too, so they're zero-filled on every day. Visitors, starts and finishes are events only:
+   * null ("not tracked") before trackingFrom, zero-filled from it. */
   trend: Array<{
     date: string;
     players: number;
     withAccount: number;
-    visitors: number;
-    starts: number;
-    finishes: number;
+    visitors: number | null;
+    starts: number | null;
+    finishes: number | null;
   }>;
   /** Distinct visitors in the last 30 days, top 12 plus "other" (the rest summed). */
   countries: Array<{ key: string; visitors: number }>;   // 'XX'/'T1'/null -> 'unknown'
@@ -301,6 +397,7 @@ interface AdminOverview {
     name: string;
     /** The generated leaderboard name (names.ts displayName) for an anonymous key. */
     alias: string;
+    hidden: boolean;     // an account hidden from the leaderboards
     firstSeen: string;   // ISO, earliest of any activity or visit
     lastSeen: string;
     plays: Record<Mode, number>;   // all time, authoritative sources
@@ -339,9 +436,22 @@ interface AdminOverview {
 - every `/admin/<tab>` keeps its page, and `/admin/stats` stays
 - `/admin` was Today and is now the Overview; Today is one click away, and the Overview's health
   card (below) keeps its warnings in view
-- `/admin/overview` is an alias: `history.replaceState` to `/admin`
+- `/admin/overview` is an alias: `history.replaceState` to `/admin`, run in a `useEffect` in
+  `AdminPage` (never during render)
 - an unknown `/admin/<x>` opens the Overview (was Today)
-- `adminTab()` handles all of this and is unit tested
+- `adminTab()` handles all of this and is unit tested. Today it is
+  `/^\/admin\/([a-z]+)\/?$/` with `t.id !== 'today'` excluded and `/admin` or an unknown path
+  mapping to `'today'`. It changes: `/admin/today` becomes a real tab (the `today` exclusion
+  goes), `/admin`, `/admin/`, `/admin/overview` and unknown paths map to `'overview'`.
+- The Today entry in `TABS` changes its `href` from `/admin` to `/admin/today`; Overview takes
+  `href="/admin"`.
+- **Other links to `/admin`** (grepped): `components/AccountBar.tsx` (the Admin link and menu
+  item, and their tests in `AccountBar.test.tsx` and `e2e/flows/account.spec.ts`) stay
+  `/admin`, which now lands on the Overview. The e2e specs that open `/admin` meaning Today
+  (`admin-today`, `admin-audit`, `shots`, `e2e/admin.spec.ts`, `e2e/admin-tabs.spec.ts`,
+  `flows/admin.spec.ts`) move to `/admin/today`. The Worker's queue-alert text
+  (`apps/worker/src/ops.ts`) and the tickets code have no admin link; `docs/api.md` mentions
+  the `/admin` page only by name.
 
 **The nav:**
 - One `<nav aria-label="Admin">` (the e2e specs find it by that name).
@@ -407,16 +517,22 @@ From top to bottom:
    - an "Open Today" link (`/admin/today`)
 
    If that call fails, the card shows the error line and the rest of the page still loads.
-3. **Players:** three `StatGrid` rows, Today, 7 days and 30 days. Each has:
+3. **Players:** three `StatGrid` rows, "Today (UTC)", "7 days" and "30 days". Each has:
    - Players (sub: "N with an account · M without")
    - Visitors (sub "since <trackingFrom>" when the window starts earlier)
    - New
    - Returning
+
+   A muted note under the rows: "A player is one browser. Someone on two devices who hasn't
+   signed in on both counts twice, and an earlier anonymous browser moves to 'with an account'
+   once it signs in. Events are sent by the browser, so they're approximate."
 4. **Daily trend (30 days):** `Bars` of players per day, stacked with an account and without,
-   with the table fallback (date, players, with an account, visitors, starts, finishes).
+   with the table fallback (date, players, with an account, visitors, starts, finishes). Days
+   before `trackingFrom` show "not tracked" ("—") for visitors, starts and finishes.
 5. **Funnel (30 days, events):**
    - three tiles: Visitors → Started a race → Reached the flag, each step with its share of
-     the step before
+     the step before (the cohort in T4, so never over 100%), labelled "of visitors" and "of
+     starters"
    - then a `DataTable`: mode, started, finished, finish rate
 6. **Modes:** a `DataTable` with mode, players today, 7 days, 30 days, all time, starts (30
    days), finishes (30 days).
@@ -438,30 +554,43 @@ From top to bottom:
    - **Country, Device.**
 
    Opening a player and paging:
-   - An account's name is a button that opens the existing `PlayerPanel` (as on Players).
-     Anonymous rows have no button.
+   - An account's name is a button that opens the existing `PlayerPanel` (as on Players). Its
+     accessible name is "Open <name>" (`aria-label`); since the name changes with the data,
+     `coverage-exceptions.json` gets a `group` entry (route `/admin`, role button, name
+     `open .+`), and the spec presses one. Anonymous rows have no button.
    - 50 rows show, with "Show more" for the rest of the 200.
+
+   **Accessible names the e2e spec presses** (all on `/admin`): the filter buttons "All",
+   "With an account", "Anonymous"; "Show more"; "Refresh"; the link "Open Today"; the summary
+   "Show as a table"; an account's "Open <name>"; and `PlayerPanel`'s close button (the same
+   name `admin-players.spec.ts` presses).
 
 The Versus row, column and filter show whatever the data says: Versus is held back in
 production, so its numbers are zero there.
 
 ## T6. Privacy
 
-Update `apps/web/src/screens/Legal.tsx` (`UPDATED` becomes the ship date, `2 December 2026`
-unless it ships later, and the e2e `pages.spec.ts` date with it).
+Update `apps/web/src/screens/Legal.tsx`: the constant `UPDATED = '6 November 2026'` becomes
+`'2 December 2026'` (the ship date, later if it ships later), and the e2e
+`apps/web/e2e/screens/pages.spec.ts` assertion on the privacy page's "Last updated" date
+changes from `6 November 2026` to the same date.
 - **The intro:** "no ads, no tracking scripts" becomes "no ads, no third-party tracking scripts".
 - **"What we keep", a new item after "Your runs":**
 
   > **Visits and plays:** when the site opens, and when a race starts or reaches the flag, the
   > game notes your random player ID, the mode, the time, your country (worked out by
-  > Cloudflare; your IP address isn't stored), whether you're on a phone, tablet or computer,
-  > and the website that sent you here (its name only, such as instagram.com). This counts how
-  > many people play. It isn't shared, and it's deleted after 13 months.
+  > Cloudflare from your connection; the game never writes down your IP address), whether
+  > you're on a phone, tablet or computer, and the website that sent you here (its name only,
+  > such as instagram.com). This counts how many people play. It isn't shared, and it's deleted
+  > after about 13 months.
 
 - **The IP item:** "used for a moment to limit how often runs can be sent" becomes "used for a
-  moment to limit how often runs and visit notes can be sent".
-- **"Removing your data":** unchanged; a removal also deletes the ID's `events` rows (the admin
-  runs `DELETE FROM events WHERE anon_id IN (...)` with the runs, as for runs today).
+  moment to limit how often runs and visit notes can be sent". (The IP is read by the rate
+  limiters only; the app never writes it.)
+- **"Removing your data":** the copy is unchanged (by email, removed by hand). There's no admin
+  deletion tool, so removing a player's events is a **manual step**: the runbook in
+  `docs/admin-tracking-runbook.md` gives the SQL (`DELETE FROM events WHERE anon_id IN (SELECT
+  anon_id FROM player_ids WHERE player_id = ?) OR anon_id = ?`), run with the runs' removal.
 
 ## T7. Where Stats goes
 
@@ -495,22 +624,33 @@ table and tile it has today.
   - `countryOf` keeps `GB`, and drops `gb`, `GBR` and a missing `cf`
   - the visit cap (the 51st visit of the day: 204, not stored) and the 300 total cap; the next
     UTC day counts again
-  - `EVENTS_LIMITER` saying no returns 429
+  - the global daily cap (seeded `event_days.n` at the cap: 204, not stored, one
+    `console.error`), and `event_days` counts stored rows only
+  - a body that's JSON but not an object (array, string, null) and an over-long field: 400
+  - a `ref` equal to a `WEB_ORIGIN` host is stored NULL
+  - `EVENTS_LIMITER` saying no returns 429, before the body is read
   - a forced insert error returns 204
   - the `PRAGMA` column check
-  - the cron deletes events older than 400 days and keeps newer ones
+  - the cron, through the real `scheduled` handler: deletes events older than
+    `EVENTS_KEEP_DAYS` and keeps newer ones; a failing delete still runs `checkQueue`
+  - the retention copy: `Legal.tsx` says "about 13 months" and `EVENTS_KEEP_DAYS` is within a
+    week of 13 months
 - **`admin-overview.test.ts`:** seeds runs, Gauntlet runs and rounds, Eras attempts and events
   across days, and covers:
   - an anonId with events and later linked to an account counts once, as the account
   - a never-signed-in player is counted and listed (`account: false`, alias set)
   - windows 1, 7 and 30 days; new and returning
   - visitors only from visit events
-  - the funnel per mode
+  - the funnel per mode, and the cohort: a key with starts but no visit in the window (starters
+    would exceed visitors) isn't in the funnel, so no share passes 100%
   - play counts don't double count a Gauntlet start that's both a `survivor_runs` row and an
     event
   - daily `starts30` is null when tracking started inside the window
   - `trackingFrom` is null with no events
-  - the trend has 30 days with zeros filled
+  - the trend has 30 days: players zero-filled; visitors, starts and finishes null before
+    `trackingFrom` and zero-filled after
+  - an Eras attempt by an anonId later linked counts as the account
+  - a hidden account is counted and listed with `hidden: true`
   - countries, devices and referrers, with `other`, `unknown` and `direct`
   - `recent` is sorted by last seen and capped at 200
 - **`contract.test.ts`:**
@@ -523,15 +663,29 @@ table and tile it has today.
   - `deviceClass`: an iPhone, Android phone and tablet, an iPad, iPadOS as a Mac, desktop
   - `referrerDomain`: none, own host, `www.` removed, a bad URL
   - `trackVisit` sends once per load and never on admin
-  - `send` uses `sendBeacon` with a `text/plain` blob, falls back to `fetch` keepalive when it
-    returns false, and doesn't throw when both throw
-- **`game/useRaceTracking.test.ts`:**
+  - `send` uses `fetch` (POST, `keepalive`, `credentials: 'omit'`, `text/plain`), falls back to
+    `sendBeacon` with a `text/plain` blob when `fetch` is missing or throws, doesn't throw when
+    both throw, and doesn't send before the current task ends (deferred)
+- **`game/useRaceTracking.test.tsx`** (jsdom, the real hooks with `renderHook`):
   - `raceEvent` and `versusEvent` for every transition
-  - a restored `racing` phase with no previous phase sends nothing
-- **`admin/nav.test.ts`** (or in `v2.test.ts`):
+  - the hook mounted on a restored `racing` phase, then `finished`... sends nothing for the
+    restore (the `EraRace.reload.test.tsx` pattern), and a later `racing` → `finished` sends
+    one finish
+  - `dailyMode(source)`: `'live'` → `'daily'`, anything else → `'practice'`
+- **Caller wiring (e2e):** each site posts a `start` and a `finish` with its mode, checked on
+  the mocked `/api/events` in an existing playthrough: Daily (`daily-race.spec.ts`, mode
+  `daily`), practice (the same spec family on `?race=` or the no-daily fallback, mode
+  `practice`), Gauntlet (`gauntlet.spec.ts`), Eras (`eras-race.spec.ts`), Tutorial (a
+  `pages.spec.ts` or tutorial check, if the tutorial race can reach the flag in a spec) and
+  Versus (`Versus.tsx`: start and finish asserted through `versusEvent` unit tests plus one
+  check on the existing Versus e2e if it plays to the end). Where a playthrough can't reach the
+  flag in a reasonable time, the start is asserted and the finish is left to the unit test; the
+  report says which.
+- **`admin/v2.test.ts` is edited either way** (it imports `TABS` and `adminTab` from
+  `AdminPage.js` and asserts `/admin` → `'today'` and `/admin/nope` → `'today'`, which change):
   - `adminTab` for every URL in the T5 table, `/admin/overview`, an unknown path and a trailing
-    slash
-  - each tab's group
+    slash (`/admin` → `'overview'`, `/admin/today` → `'today'`)
+  - the tabs' labels and order, and each tab's group
 - **`admin/overview.test.ts`:** the page's pure helpers:
   - the funnel shares (with a zero step)
   - a country name (and the fallback to the code)
@@ -583,14 +737,19 @@ table and tile it has today.
 - A new `admin-overview.png` shot (phone and desktop) uses the overview fixture.
 - Both baselines are remade in the Playwright Docker image with the D6 command, checked twice
   without `--update-snapshots`, and only `shots.spec.ts-snapshots/*-linux.png` is committed.
-- Never commit macOS baselines. If Docker isn't available on the build machine, the stage stops
-  and reports it rather than committing stale or Mac baselines.
+- Never commit macOS baselines. **The S6 developer runs the Docker command** (Docker is on the
+  build machine). If Docker isn't available or the image can't be pulled, S6 is **not done**:
+  the developer stops, leaves the old baselines, and the report says so in "not done". It never
+  silently skips, and never commits stale or Mac baselines.
 - The D6 table gets the new shot.
 
 **Docs:**
-- `docs/api.md` documents `POST /api/events` (public) and `GET /api/admin/overview` (admin
-  section).
-- The `admin.ts` header comment lists the new files.
+- `docs/api.md` documents `POST /api/events` (public: 204 stored or dropped by a cap, 400
+  `bad-request`, 429 `rate-limited`) and `GET /api/admin/overview` (admin section).
+- The header comments of `apps/worker/src/index.ts` and `admin.ts` list the new files.
+- Any doc that gives the route count (`docs/test-suite-*.md`, CLAUDE.md) changes 54 → 56.
+- `docs/admin-tracking-runbook.md`: removing one player's events by hand (T6), and checking the
+  events table locally.
 
 ## Staged tasks
 
@@ -657,25 +816,30 @@ agents.
 
 - **Resolve anonIds to accounts at read time, not write time:** a later sign-in then claims
   earlier events, matching how `runs` already work.
-- **`text/plain` beacon body:** a cross-origin `application/json` beacon would need a preflight,
-  which `sendBeacon` can't do.
+- **`text/plain` body, `fetch` first:** a cross-origin `application/json` POST would need a
+  preflight; `text/plain` is a simple request. `fetch` with `credentials: 'omit'` avoids the
+  CORS error a credentialed beacon would log; `sendBeacon` is only the fallback.
 - **The client works out the device class:** only the browser can tell iPadOS from a Mac (touch
   points), and the UA then never leaves the browser.
 - **No visit on `/admin`:** admin visits would inflate the visitor counts.
+- **Hidden accounts count:** hiding keeps a name off the leaderboards only; the person still
+  plays, so they're counted and listed (tagged "Hidden").
 - **Admin accounts' own plays still count:** there are only two admins, and excluding them
   would hide real test plays from the numbers the owner checks against.
 - **A start is a transition into `racing` seen on this page load:** a reload mid-race doesn't
   count a second start.
-- **The funnel uses events only, play counts use the authoritative tables:** like is compared
-  with like, and no play is counted twice.
+- **The funnel uses events only, as a cohort of visitors; play counts use the authoritative
+  tables:** like is compared with like, no share passes 100%, and no play is counted twice.
 - **Daily starts before tracking show "—":** a stored run is a finish, and guessing starts
   would invent numbers.
 - **Over a cap, answer 204:** a spammer gets no signal, and real players never reach 50 page
   loads a day.
-- **An optional `EVENTS_LIMITER` (60 a minute per IP):** it matches `RUNS_LIMITER`, bounds
-  writes from one machine rotating anonIds, and is absent locally.
-- **Keep events 400 days (13 months in the policy):** a year-on-year view is possible without
-  keeping data forever.
+- **An optional `EVENTS_LIMITER` (60 a minute per IP) plus a global daily cap:** the limiter
+  matches `RUNS_LIMITER` and bounds one machine rotating anonIds; the global cap (20,000 a UTC
+  day) bounds everything else. Neither makes the numbers trustworthy (see T2).
+- **Keep events 395 days ("about 13 months" in the policy):** a year-on-year view is possible
+  without keeping data forever, and the copy and the cron can't drift apart (one constant, one
+  test).
 - **Stats stays a tab in the Players group:** nothing is lost, `/admin/stats` keeps working,
   and the Overview stays one screen of headlines.
 - **`/admin` becomes the Overview, with a health card:** the owner asked for an Overview
@@ -689,3 +853,30 @@ agents.
   maintain.
 - **Versus stays in the nav and numbers:** it's already a tab, and in production its numbers
   are simply zero while the mode is held back.
+
+## Review notes (spec review, Dec 2, 2026)
+
+Applied: 1 (namespace 4103), 2 (global cap, one-statement insert, approximate/spoofable, limiter
+first), 3 (fetch first, credentials omitted, deferred, never blocks), 4 (funnel cohort), 5
+(identity notes on the page and in T4, hidden accounts, union sources, page-load starts), 6
+(one pass per request, 200 keys first, PK lookup, `kind` filter), 7 (`adminTab` and
+`v2.test.ts`, effect for `replaceState`, the `/admin` link list), 8 ("Open <name>" plus a group
+exception, exact names), 9 (hook tests with the real hooks, caller e2e, `dailyMode`, import
+paths), 10 (395 days, one constant, manual removal runbook, exact `pages.spec.ts` change, the IP
+wording), 11 (cron try/catch, production only, test through `scheduled`), 12 (own-host `ref`,
+object body, field lengths, Origin behaviour), 13 (`trackingFrom` = oldest kept, null before it,
+"Today (UTC)"), 14 (Docker stop condition, api.md statuses, header comments, route counts).
+
+Changed from the reviewer's suggestion, with the reason:
+- **2, the global cap's count:** the reviewer suggested `COUNT(*)` on `events_day`. That reads
+  every event of the day on every ping (D1 bills rows read, and it grows with the square of the
+  day's traffic), so the count lives in `event_days`, kept by an `AFTER INSERT` trigger. The
+  cap check and the insert are still one statement, as asked. The cap is 20,000 rather than "a
+  few thousand": a few thousand would start dropping real events at a few hundred players a day,
+  which a personally shared link could reach.
+- **3, skipping pings in dev:** a blanket `import.meta.env.DEV` skip would make S3's own
+  acceptance check (a local daily leaves a visit, a start and a finish in the local D1)
+  impossible. The pollution the reviewer describes only happens when a dev build talks to a
+  remote API (`dev:live` sets `VITE_API_BASE`), so the skip is `DEV && VITE_API_BASE`. Plain
+  `pnpm dev` goes through the Vite proxy to the local Worker and keeps sending. The e2e suites
+  use production builds, so they send too.
