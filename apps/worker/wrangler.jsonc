@@ -54,8 +54,11 @@
   },
 
   // Run submissions per IP (Phase 4 spec C1). namespace_id is any account-unique number.
+  // EVENTS_LIMITER: the event ping per IP (docs/admin-tracking-spec.md T2), a namespace of its
+  // own (4102 is kept for the staging example below).
   "ratelimits": [
-    { "name": "RUNS_LIMITER", "namespace_id": "4101", "simple": { "limit": 10, "period": 60 } }
+    { "name": "RUNS_LIMITER", "namespace_id": "4101", "simple": { "limit": 10, "period": 60 } },
+    { "name": "EVENTS_LIMITER", "namespace_id": "4103", "simple": { "limit": 60, "period": 60 } }
   ],
 
   // Queue alerts (Phase 4 spec C3): optionally set a Discord or Slack webhook with
@@ -81,8 +84,8 @@
       ],
       // No daily queue-check cron: staging has no schedule to watch and no alert webhook.
       "triggers": { "crons": [] },
-      // No RUNS_LIMITER: the API skips rate limiting when it is unbound. To add one, give it a
-      // namespace_id of its own (not production's 4101), e.g.
+      // No RUNS_LIMITER or EVENTS_LIMITER: the API skips rate limiting when they're unbound.
+      // To add one, give it a namespace_id of its own (not production's 4101 or 4103), e.g.
       //   "ratelimits": [{ "name": "RUNS_LIMITER", "namespace_id": "4102", "simple": { "limit": 10, "period": 60 } }]
       "ratelimits": [],
       "vars": {

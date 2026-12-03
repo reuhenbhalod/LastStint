@@ -119,7 +119,7 @@ const ADMIN_ROUTES: Array<[string, string, unknown?]> = [
 ];
 
 describe('the route table', () => {
-  it('covers all 54 routes: 28 admin, 26 public', () => {
+  it('covers all 55 routes: 28 admin, 27 public', () => {
     expect(ADMIN_ROUTES).toHaveLength(28);
     expect(new Set(ADMIN_ROUTES.map(([m, p]) => `${m} ${p}`)).size).toBe(28);
   });
@@ -1138,6 +1138,40 @@ describe('survivor routes', () => {
     const ip = freshIp();
     for (let i = 0; i < 10; i++) await call('POST', path, { ip, body: 'x' });
     await expectError(await call('POST', path, { ip, body: 'x' }), 429, 'rate-limited');
+  });
+});
+
+// ---- public: the event ping (docs/admin-tracking-spec.md T2) ------------------------------
+
+describe('event route', () => {
+  it('POST /api/events: 204, bad input 400, the rate limit 429', async () => {
+    const good = { anonId: ids.a, kind: 'visit', page: 'daily', device: 'phone' };
+    const ok = await call('POST', '/api/events', { body: good });
+    expect(ok.status).toBe(204);
+    expect(await ok.text()).toBe('');
+    await expectError(await call('POST', '/api/events', { body: 'x' }), 400, 'bad-request');
+    await expectError(
+      await call('POST', '/api/events', { body: big(1025) }),
+      400,
+      'bad-request',
+      'body too large',
+    );
+    await expectError(
+      await call('POST', '/api/events', { body: { ...good, anonId: 'nope' } }),
+      400,
+      'bad-request',
+      'anonId must be a UUID',
+    );
+    await expectError(
+      await call('POST', '/api/events', { body: [good] }),
+      400,
+      'bad-request',
+      'body must be a JSON object',
+    );
+    // 60 a minute from one IP (EVENTS_LIMITER), counted before the body is read.
+    const ip = freshIp();
+    for (let i = 0; i < 60; i++) await call('POST', '/api/events', { ip, body: 'x' });
+    await expectError(await call('POST', '/api/events', { ip, body: good }), 429, 'rate-limited');
   });
 });
 

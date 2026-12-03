@@ -250,7 +250,7 @@ test.describe('tutorial', () => {
 
 test.describe('legal and credits', () => {
   for (const [path, heading, updated] of [
-    ['/privacy', 'Privacy policy', '6 November 2026'],
+    ['/privacy', 'Privacy policy', '2 December 2026'],
     ['/terms', 'Terms of use', '6 November 2026'],
     ['/credits', 'Credits', '8 November 2026'],
   ] as const) {

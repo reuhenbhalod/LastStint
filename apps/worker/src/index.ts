@@ -1,6 +1,8 @@
 // Cloudflare Worker API (Implementation Plan 4.1, docs/phase-4-backend-spec.md).
 // Serves the daily, verifies every run by replaying it with the shared TS sim, and computes
 // ranks, stats and the leaderboard. docs/api.md documents the endpoints for the web app.
+// Player tracking (docs/admin-tracking-spec.md): the public event ping is in events.ts, the
+// admin Overview in adminOverview.ts; the nightly cron also prunes old events.
 
 import { ROOM_CODE, VERSUS_TRACKS } from '@laststint/sim';
 import { type Context, Hono } from 'hono';
@@ -20,6 +22,7 @@ import { isDate, isPlayable, playableDates } from './dates.js';
 import { LEADERBOARD_SIZE, dailyStats, getDaily, getRun, leaderboard } from './db.js';
 import { registerEras } from './eras.js';
 import { registerErasHistory } from './erasHistory.js';
+import { pruneEvents, registerEvents } from './events.js';
 import { displayName } from './names.js';
 import { checkQueue, queueDays } from './ops.js';
 import { accountOf, playedDates, setProfile, signIn, streakOf } from './players.js';
@@ -37,6 +40,8 @@ export interface Env {
   DB: D1Database;
   /** Run submissions per IP (Phase 4 spec C1). */
   RUNS_LIMITER?: RateLimit;
+  /** Event pings per IP (docs/admin-tracking-spec.md T2). Unbound on staging and locally. */
+  EVENTS_LIMITER?: RateLimit;
   // Production web origin allowed to call the API (e.g. https://pitwall-web.pages.dev).
   // Set via wrangler.jsonc `vars`. Empty in local dev (Vite proxy makes requests
   // same-origin, so no CORS is needed there).
@@ -150,6 +155,8 @@ registerAnnouncements(app);
 registerTickets(app);
 registerEras(app);
 registerErasHistory(app);
+// Player tracking (docs/admin-tracking-spec.md T2): the web app's anonymous event ping.
+registerEvents(app);
 
 app.get('/api/health', async (c) =>
   c.json({ ok: true, queueDays: await queueDays(c.env.DB, Date.now()) }),
@@ -433,8 +440,16 @@ export default {
     }
     return app.fetch(request, env, ctx);
   },
-  // Daily queue check (Implementation Plan 4.6): alert when the queue runs low.
+  // Daily queue check (Implementation Plan 4.6): alert when the queue runs low. Then the event
+  // retention (docs/admin-tracking-spec.md T1), on its own: a failure is logged and never stops
+  // the queue check. Production only (staging has no cron).
   async scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
-    ctx.waitUntil(checkQueue(env.DB, Date.now(), env.ALERT_WEBHOOK).then(() => undefined));
+    const now = Date.now();
+    ctx.waitUntil(checkQueue(env.DB, now, env.ALERT_WEBHOOK).then(() => undefined));
+    ctx.waitUntil(
+      pruneEvents(env.DB, now).catch((e) =>
+        console.error(`events: retention failed (${(e as Error)?.message ?? e})`),
+      ),
+    );
   },
 } satisfies ExportedHandler<Env>;
