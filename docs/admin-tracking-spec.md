@@ -322,7 +322,7 @@ Then `keyed` adds the player key and the day (`substr(at, 1, 10)`).
   later), as a **cohort**:
   - visitors: the keys with a visit in the window
   - starters: those visitors with a start (any mode, or the row's mode) in the window
-  - finishers: those visitors with a finish in the window
+  - finishers: those starters who also have a finish (of the same mode, per row) in the window
   - So every step is a subset of the one before, and no share passes 100%. A key that started
     but whose visit fell outside the window (or was capped) isn't in the funnel; it still counts
     as a player.
@@ -880,3 +880,24 @@ Changed from the reviewer's suggestion, with the reason:
   remote API (`dev:live` sets `VITE_API_BASE`), so the skip is `DEV && VITE_API_BASE`. Plain
   `pnpm dev` goes through the Vite proxy to the local Worker and keeps sending. The e2e suites
   use production builds, so they send too.
+
+## Build notes (as built, Dec 2, 2026)
+
+Where the build differs in detail from the text above:
+- **Privacy date:** `Legal.tsx` keeps `UPDATED = '6 November 2026'` for the Terms page (its text
+  didn't change) and adds `PRIVACY_UPDATED = '2 December 2026'` for the privacy policy only;
+  `pages.spec.ts` changes the privacy row only.
+- **Overview types** live in `apps/web/src/admin/overview.ts` (with the page's pure helpers),
+  not `v2.ts`; `e2e/screens/adminApi.ts` imports them from there.
+- **`modes[].players1`** (players today) is in the response, for the Modes table's "Players
+  today" column.
+- **Plays per mode in `recent`:** a play is a race started, from the source that knows starts:
+  Gauntlet `survivor_runs`, Eras `era_attempts`, Versus/practice/tutorial start events; Daily is
+  the larger of its start events and its stored runs (a stored run is a daily played even before
+  tracking).
+- **Race transitions:** `raceEvent` also accepts a skipped phase (intro/planning straight to
+  `decision`; racing/decision straight to `submitting` or `results`), since a render can batch two
+  phase changes.
+- **Health card** is titled "The daily" (today's race, days queued, stale days, daily runs today).
+- **D1 compound SELECT limit:** D1 refuses a UNION of six terms, so the activity union is two
+  CTEs of three.
