@@ -348,7 +348,7 @@ describe('retention', () => {
   });
 
   it('the privacy page says about 13 months, which EVENTS_KEEP_DAYS matches', () => {
-    expect(legalSource).toContain('about 13 months');
+    expect(legalSource.replace(/\s+/g, ' ')).toContain('deleted after about 13 months');
     const thirteenMonths = (13 * 365.25) / 12;
     expect(Math.abs(EVENTS_KEEP_DAYS - thirteenMonths)).toBeLessThanOrEqual(7);
   });

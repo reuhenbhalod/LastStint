@@ -64,9 +64,9 @@ export function Privacy() {
           <b>Visits and plays:</b> when the site opens, and when a race starts or reaches the flag,
           the game notes your random player ID, the mode, the time, your country (worked out by
           Cloudflare from your connection; the game never writes down your IP address), whether
-          you’re on a phone, tablet or computer, and the website that sent you here (its name
-          only, such as instagram.com). This counts how many people play. It isn’t shared, and
-          it’s deleted after about 13 months.
+          you’re on a phone, tablet or computer, and the website that sent you here (its name only,
+          such as instagram.com). This counts how many people play. It isn’t shared, and it’s
+          deleted after about 13 months.
         </li>
         <li>
           <b>If you sign in</b> (with Google, or with an email and password): your name and email
