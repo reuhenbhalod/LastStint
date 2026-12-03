@@ -11,6 +11,7 @@ import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import { adminEmails, registerAdmin } from './admin.js';
 import { registerAdminEras } from './adminEras.js';
 import { registerAdminLog } from './adminLog.js';
+import { registerAdminOverview } from './adminOverview.js';
 import { registerAdminPlayers } from './adminPlayers.js';
 import { registerAdminRuns } from './adminRuns.js';
 import { registerAdminStats } from './adminStats.js';
@@ -151,6 +152,8 @@ registerAdminPlayers(app);
 registerAdminVersus(app);
 registerAdminStats(app);
 registerAdminLog(app);
+// Player tracking's Overview (docs/admin-tracking-spec.md T4).
+registerAdminOverview(app);
 registerAnnouncements(app);
 registerTickets(app);
 registerEras(app);

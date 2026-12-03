@@ -18,6 +18,9 @@
 // Log tabs' endpoints in adminToday.ts, adminEras.ts, adminRuns.ts, adminPlayers.ts,
 // adminVersus.ts, adminStats.ts, adminLog.ts and announcements.ts. Every change made here is
 // written to the audit log (adminLog.ts).
+//
+// Player tracking (docs/admin-tracking-spec.md) adds the Overview's endpoint in
+// adminOverview.ts (GET /api/admin/overview), fed by the public event ping in events.ts.
 
 import type { Context } from 'hono';
 import { logAdmin } from './adminLog.js';

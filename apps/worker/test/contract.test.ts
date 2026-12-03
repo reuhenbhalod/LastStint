@@ -112,6 +112,7 @@ const ADMIN_ROUTES: Array<[string, string, unknown?]> = [
   ['POST', '/api/admin/players/nope/hide', { hidden: true }],
   ['GET', '/api/admin/versus'],
   ['GET', '/api/admin/stats'],
+  ['GET', '/api/admin/overview'],
   ['GET', '/api/admin/tickets'],
   ['POST', '/api/admin/tickets', { title: 'A bug', category: 'bug' }],
   ['PATCH', '/api/admin/tickets/1', { status: 'done' }],
@@ -119,9 +120,9 @@ const ADMIN_ROUTES: Array<[string, string, unknown?]> = [
 ];
 
 describe('the route table', () => {
-  it('covers all 55 routes: 28 admin, 27 public', () => {
-    expect(ADMIN_ROUTES).toHaveLength(28);
-    expect(new Set(ADMIN_ROUTES.map(([m, p]) => `${m} ${p}`)).size).toBe(28);
+  it('covers all 56 routes: 29 admin, 27 public', () => {
+    expect(ADMIN_ROUTES).toHaveLength(29);
+    expect(new Set(ADMIN_ROUTES.map(([m, p]) => `${m} ${p}`)).size).toBe(29);
   });
 });
 
@@ -536,9 +537,14 @@ describe('admin routes: success, bad input, not found', () => {
     expect(await clear.json()).toEqual({ eraId: 10, releasedAt: null });
   });
 
-  it('GET /api/admin/today, /versus, /stats', async () => {
+  it('GET /api/admin/today, /versus, /stats, /overview', async () => {
     const token = await admin();
-    for (const p of ['/api/admin/today', '/api/admin/versus', '/api/admin/stats']) {
+    for (const p of [
+      '/api/admin/today',
+      '/api/admin/versus',
+      '/api/admin/stats',
+      '/api/admin/overview',
+    ]) {
       const res = await call('GET', p, { token });
       expect(res.status, p).toBe(200);
       expect(typeof (await res.json())).toBe('object');

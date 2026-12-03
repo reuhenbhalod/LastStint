@@ -147,7 +147,8 @@ harness.
 
 ### Worker
 
-Every one of the 54 routes appears in a Worker test. S5 checks depth per route:
+Every one of the 56 routes (54 at the time of this report, plus `POST /api/events` and
+`GET /api/admin/overview` from docs/admin-tracking-spec.md) appears in a Worker test. S5 checks depth per route:
 - auth: signed out, a player, an admin;
 - bad input and limits;
 - rate limits;
@@ -691,7 +692,8 @@ the banner check was made case-exact); the profile sheet dropping the team.
 
 ## S5: Worker contract tests (agent F)
 
-`apps/worker/test/contract.test.ts` walks all 54 routes (28 admin, 26 public): every admin
+`apps/worker/test/contract.test.ts` walks all 56 routes (29 admin, 27 public; 54 when this
+was written, before docs/admin-tracking-spec.md): every admin
 route signed out, with a non-Bearer header, an oversize token, a bad token and a player (401,
 401, 401, 401, 403 with the exact body) and with sign-in off (503 auth-off); expired, wrong
 audience, wrong issuer, unverified and re-signed admin tokens; then each route's success, bad
