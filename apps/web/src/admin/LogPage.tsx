@@ -2,12 +2,13 @@
 // admin page, newest first, filterable by action, 200 at a time.
 
 import { useCallback, useEffect, useState } from 'react';
-import { ErrorLine, Heading } from './Notice.js';
+import { ErrorLine } from './Notice.js';
+import { Empty, Loading, PAGE, PageHeader } from './kit.js';
 import { errorText } from './tickets.js';
 import { btn, inlineField } from './ui.js';
 import { ACTION_LABELS, type LogEntry, getLog, logSummary } from './v2.js';
 
-const PAGE = 200;
+const PAGE_SIZE = 200;
 
 export function LogPage() {
   const [action, setAction] = useState('');
@@ -21,7 +22,7 @@ export function LogPage() {
       try {
         const r = await getLog(action, before);
         setEntries((old) => (before ? [...(old ?? []), ...r.entries] : r.entries));
-        setMore(r.entries.length === PAGE);
+        setMore(r.entries.length === PAGE_SIZE);
       } catch (e) {
         setError(errorText(e));
       }
@@ -33,8 +34,10 @@ export function LogPage() {
   }, [load]);
 
   return (
-    <section className="flex flex-col gap-4">
-      <Heading
+    <section className={PAGE}>
+      <PageHeader
+        title="Log"
+        sub="Every change made from the admin page, newest first (UTC)."
         right={
           <label className="flex items-center gap-2 text-[13px] text-[var(--muted)]">
             Action
@@ -53,14 +56,10 @@ export function LogPage() {
             </select>
           </label>
         }
-      >
-        Log
-      </Heading>
+      />
       <ErrorLine text={error} />
-      {!entries && !error && <p className="m-0 text-[14px] text-[var(--muted)]">Loading…</p>}
-      {entries && entries.length === 0 && (
-        <p className="m-0 text-[14px] text-[var(--muted)]">No changes logged yet.</p>
-      )}
+      {!entries && !error && <Loading />}
+      {entries && entries.length === 0 && <Empty>No changes logged yet.</Empty>}
       {entries && entries.length > 0 && (
         <div className="overflow-x-auto rounded-lg border border-[var(--rule)]">
           <table className="w-full text-left text-[13px]">

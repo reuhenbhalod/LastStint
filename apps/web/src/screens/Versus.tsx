@@ -34,6 +34,7 @@ import { type BattleView, TrackMap } from '../components/TrackMap.js';
 import { TyreBadge } from '../components/TyreBadge.js';
 import type { BattleLine } from '../game/quickCalls.js';
 import { clockProgress } from '../game/useGame.js';
+import { useVersusTracking } from '../game/useRaceTracking.js';
 import { RaceStage } from '../three/RaceStage.js';
 import type { MapFeed } from '../track/feed.js';
 import { outlineFor } from '../track/outlines.js';
@@ -134,6 +135,8 @@ const ARRIVAL_MS = 2600;
 function Match({ code, name }: { code: string; name: string }) {
   const { view, call, answer, pick, leave } = useVersus(code, name);
   const phase = view.room?.phase;
+  // Start and finish pings (docs/admin-tracking-spec.md T3).
+  useVersusTracking(phase);
   // When the second car arrives the pit lane plays it in (PitLane `arriving`) for a moment
   // before the car pick: the rival's car if you were waiting in the lobby, yours if you joined.
   const sawLobby = useRef(false);

@@ -223,16 +223,17 @@ test('every admin tab opens and shows its content', async ({ page }) => {
   const posted = await mock(page);
 
   // Today: the schedule, the low queue, stale days and today's runs.
-  await page.goto('/admin');
+  await page.goto('/admin/today');
   const nav = page.getByRole('navigation', { name: 'Admin' });
   await expect(nav.getByRole('link')).toHaveText([
+    'Overview',
+    'Players',
+    'Runs',
+    'Versus',
+    'Stats',
     'Today',
     'Schedule',
     'Eras',
-    'Runs',
-    'Players',
-    'Versus',
-    'Stats',
     'Tickets',
     'Log',
   ]);

@@ -4,7 +4,9 @@
 // checks every call again (apps/worker/src/adminPlayers.ts).
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { ErrorLine } from './Notice.js';
 import { PlayerPanel } from './PlayerPanel.js';
+import { Empty, Loading, PAGE, PageHeader, StatGrid, Tile } from './kit.js';
 import {
   type PlayerList,
   type PlayerSort,
@@ -49,22 +51,21 @@ export function PlayersPage() {
   const summary = list && summarise(list, Date.now());
 
   return (
-    <section className="flex flex-col gap-4">
-      <div className="flex items-center justify-between gap-3">
-        <h1 className="disp m-0 text-[20px] leading-none">Players</h1>
-        <button type="button" className={btn} onClick={load} disabled={loading}>
-          {loading ? 'Loading…' : 'Refresh'}
-        </button>
-      </div>
+    <section className={PAGE}>
+      <PageHeader
+        title="Players"
+        sub="Every signed-up account. Players who never signed in are on the Overview."
+        right={
+          <button type="button" className={btn} onClick={load} disabled={loading}>
+            {loading ? 'Loading…' : 'Refresh'}
+          </button>
+        }
+      />
 
-      {error && (
-        <p className="m-0 rounded-lg border border-[var(--box)] bg-[color-mix(in_srgb,var(--box)_12%,transparent)] px-3 py-2 text-[14px]">
-          {error}
-        </p>
-      )}
+      <ErrorLine text={error} />
 
       {summary && (
-        <dl className="m-0 grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <StatGrid>
           {(
             [
               ['Accounts', summary.total],
@@ -73,15 +74,12 @@ export function PlayersPage() {
               ['Have played', summary.played],
             ] as const
           ).map(([label, n]) => (
-            <div key={label} className="card flex flex-col gap-1">
-              <dt className="text-[12px] text-[var(--muted)]">{label}</dt>
-              <dd className="disp m-0 text-[24px] leading-none">{n}</dd>
-            </div>
+            <Tile key={label} label={label} value={n} />
           ))}
-        </dl>
+        </StatGrid>
       )}
 
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+      <div className="card flex flex-col gap-2 sm:flex-row sm:items-center">
         <input
           type="search"
           placeholder="Search name, email or team"
@@ -122,11 +120,11 @@ export function PlayersPage() {
         </p>
       )}
 
-      {!list && !error && <p className="m-0 text-[14px] text-[var(--muted)]">Loading players…</p>}
+      {!list && !error && <Loading text="Loading players…" />}
       {list && shown.length === 0 && (
-        <p className="m-0 text-[14px] text-[var(--muted)]">
+        <Empty>
           {list.players.length === 0 ? 'No accounts yet.' : 'No players match the search.'}
-        </p>
+        </Empty>
       )}
 
       {shown.length > 0 && (

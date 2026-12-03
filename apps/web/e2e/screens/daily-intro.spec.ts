@@ -2,7 +2,8 @@
 // works, the streak, every link on the card, a Daily already played, and the start. The
 // Worker is mocked (e2e/mock.ts, screens/daily.ts).
 import { expect, test } from '../coverage.js';
-import { loadRace, openDaily, planCard } from './daily.js';
+import { recordPings } from '../events.js';
+import { loadRace, openDaily, planCard, startRace } from './daily.js';
 
 const model = loadRace('spain-2025');
 const dialog = (page: import('@playwright/test').Page) => page.getByRole('dialog');
@@ -164,4 +165,38 @@ test('a Daily already played opens on its result, and Start goes back to it', as
   await page.getByRole('button', { name: 'LastStint', exact: true }).click();
   await page.getByRole('button', { name: 'See your result' }).click();
   await expect(page.getByText('You’ve already played today’s race.')).toBeVisible();
+});
+
+test('the visit ping: once, text/plain, no URL or user agent (admin-tracking T3)', async ({
+  page,
+}) => {
+  const sent = recordPings(page);
+  await openDaily(page, model);
+  await expect.poll(() => sent.pings.length).toBe(1);
+  const [visit] = sent.pings;
+  expect(visit).toMatchObject({ kind: 'visit', page: 'daily' });
+  expect(visit?.anonId).toMatch(/^[0-9a-f-]{36}$/);
+  expect(['phone', 'desktop']).toContain(visit?.device);
+  expect(visit?.ref).toBeUndefined();
+  expect(sent.raw[0]?.contentType).toMatch(/^text\/plain/);
+  expect(sent.raw[0]?.body).not.toMatch(/https?:|Mozilla|localhost|\/admin/);
+  // A reload is a new page load: one more visit, no more.
+  await page.reload();
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  await expect.poll(() => sent.pings.length).toBe(2);
+  // Starting the race posts the daily's start.
+  await page.getByRole('button', { name: 'Skip' }).click();
+  await startRace(page);
+  await expect.poll(() => sent.races()).toEqual(['start:daily']);
+});
+
+test('practice (no daily today) posts its start as practice (admin-tracking T3)', async ({
+  page,
+}) => {
+  const sent = recordPings(page);
+  await page.route('**/api/**', (r) => r.fulfill({ status: 404, json: { error: 'not-found' } }));
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Skip' }).click();
+  await startRace(page);
+  await expect.poll(() => sent.races()).toEqual(['start:practice']);
 });

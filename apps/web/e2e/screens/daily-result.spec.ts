@@ -6,6 +6,7 @@
 // its retry. The Worker is mocked (e2e/mock.ts, screens/daily.ts).
 import type { Page } from '@playwright/test';
 import { expect, test } from '../coverage.js';
+import { recordPings } from '../events.js';
 import { type DailyOptions, loadRace, openDaily, openPanel, runTo, startRace } from './daily.js';
 
 const model = loadRace('spain-2025');
@@ -30,7 +31,10 @@ async function finish(page: Page, opts: DailyOptions = {}) {
 test('the result: score, rank, calls, penalties, streak, leaderboard and stats', async ({
   page,
 }) => {
+  const sent = recordPings(page);
   const { submitted, seen } = await finish(page);
+  // The live daily posted one start and one finish (docs/admin-tracking-spec.md T3).
+  await expect.poll(() => sent.races()).toEqual(['start:daily', 'finish:daily']);
   await expect(page.getByText('Your calls')).toBeVisible({ timeout: 60_000 });
   // The header names the mode and race, with no Daily number (#58).
   await expect(page.getByText(`Daily · ${model.race.name}`, { exact: true })).toBeVisible();

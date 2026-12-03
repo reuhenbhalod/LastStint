@@ -24,6 +24,8 @@ describe('routeOf', () => {
     expect(routeOf('/gauntlet')).toEqual({ page: 'gauntlet' });
     expect(routeOf('/survivor')).toEqual({ page: 'gauntlet' });
     expect(routeOf('/admin/tickets')).toEqual({ page: 'admin' });
+    expect(routeOf('/admin/today')).toEqual({ page: 'admin' });
+    expect(routeOf('/admin/overview')).toEqual({ page: 'admin' });
     expect(routeOf('/privacy')).toEqual({ page: 'privacy' });
     expect(routeOf('/terms')).toEqual({ page: 'terms' });
     expect(routeOf('/credits')).toEqual({ page: 'credits' });

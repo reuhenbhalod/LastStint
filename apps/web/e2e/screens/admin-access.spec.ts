@@ -53,7 +53,9 @@ test('signed in: checks the token, then shows the tabs', async ({ page }) => {
   await expect(page.getByText(EMAIL)).toBeVisible();
   await expect(page.getByText('Checking your sign-in…')).toHaveCount(0);
   const nav = page.getByRole('navigation', { name: 'Admin' });
-  await expect(nav.getByRole('link', { name: 'Today' })).toHaveAttribute('aria-current', 'page');
+  // An admin lands on the Overview (docs/admin-tracking-spec.md T5).
+  await expect(nav.getByRole('link', { name: 'Overview' })).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByRole('heading', { name: 'Overview', level: 1 })).toBeVisible();
   // Every admin call carries the token.
   await expect.poll(() => api.calls('GET', '/api/admin/me')[0]?.auth).toBe(`Bearer ${t}`);
   await expect.poll(() => api.calls('GET', '/api/admin/today')[0]?.auth).toBe(`Bearer ${t}`);
@@ -82,7 +84,9 @@ test('an account off the admin list is refused', async ({ page }) => {
   await expect(page.getByText('This account isn’t an admin.', { exact: false })).toBeVisible();
   await expect(page.getByRole('navigation', { name: 'Admin' })).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Today' })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Overview' })).toHaveCount(0);
   expect(api.calls('GET', '/api/admin/today')).toEqual([]);
+  expect(api.calls('GET', '/api/admin/overview')).toEqual([]);
   // The token stays (it's a real sign-in), so Sign out is how to try another account.
   expect(await storedToken(page)).not.toBeNull();
   await page.getByRole('button', { name: 'Sign out' }).click();

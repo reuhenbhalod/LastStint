@@ -10,7 +10,7 @@ const ABU = 'Abu Dhabi 2021: Hamilton vs Verstappen';
 test('every kind of edit shows in the Log', async ({ page }) => {
   const api = await fakeAdmin(page);
   await signIn(page);
-  await openTab(page, '/admin');
+  await openTab(page, '/admin/today');
   const nav = page.getByRole('navigation', { name: 'Admin' });
 
   // Today: set and clear the announcement, re-pin stale days.

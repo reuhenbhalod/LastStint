@@ -6,6 +6,7 @@
 // race file, with shorter lap ticks (the app's e2e hook).
 import type { Page } from '@playwright/test';
 import { expect, test } from '../coverage.js';
+import { recordPings } from '../events.js';
 import {
   ABU,
   type Answered,
@@ -386,6 +387,7 @@ test.describe('rounds', () => {
         ),
       ],
     });
+    const pinged = recordPings(page);
     await page.goto('/gauntlet');
     await begin(page);
     await plan(page)
@@ -394,6 +396,11 @@ test.describe('rounds', () => {
     await page.getByRole('button', { name: '2×' }).click();
     const seen = await raceToFlag(page, page.getByText('Round 1 survived'));
     expect(seen.length).toBeGreaterThanOrEqual(3);
+    // The round's race posted its start and finish (docs/admin-tracking-spec.md T3).
+    await expect.poll(() => pinged.races()).toEqual(['start:gauntlet', 'finish:gauntlet']);
+    expect(pinged.pings.filter((p) => p.kind === 'visit')).toEqual([
+      expect.objectContaining({ page: 'gauntlet' }),
+    ]);
 
     const sent = calls.rounds[0];
     expect(sent?.round).toBe(1);

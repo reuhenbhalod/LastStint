@@ -4,7 +4,8 @@
 // enforces that too (apps/worker/src/adminEras.ts).
 
 import { useCallback, useEffect, useState } from 'react';
-import { ErrorLine, Heading, NoteLine, useAction } from './Notice.js';
+import { ErrorLine, NoteLine, useAction } from './Notice.js';
+import { Empty, Loading, PAGE, PageHeader } from './kit.js';
 import { errorText } from './tickets.js';
 import { btn, danger, inlineField, primary } from './ui.js';
 import {
@@ -179,18 +180,15 @@ export function ErasAdminPage() {
   }, [load, setError]);
 
   return (
-    <section className="flex flex-col gap-4">
-      <Heading>Eras</Heading>
-      <p className="m-0 text-[13px] text-[var(--muted)]">
-        A race is Draft (test only) until published. An era shows as Coming soon until it is
-        released, and needs all {data?.needed ?? 10} races published first.
-      </p>
+    <section className={PAGE}>
+      <PageHeader
+        title="Eras"
+        sub={`A race is Draft (test only) until published. An era shows as Coming soon until it is released, and needs all ${data?.needed ?? 10} races published first.`}
+      />
       <ErrorLine text={error} />
       <NoteLine text={note} />
-      {!data && !error && <p className="m-0 text-[14px] text-[var(--muted)]">Loading eras…</p>}
-      {data && data.eras.length === 0 && (
-        <p className="m-0 text-[14px] text-[var(--muted)]">No eras in the database.</p>
-      )}
+      {!data && !error && <Loading text="Loading eras…" />}
+      {data && data.eras.length === 0 && <Empty>No eras in the database.</Empty>}
       {data?.eras.map((e) => (
         <EraCard key={e.id} era={e} needed={data.needed} busy={busy} run={run} />
       ))}

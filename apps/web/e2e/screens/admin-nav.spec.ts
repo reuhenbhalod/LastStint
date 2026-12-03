@@ -6,7 +6,8 @@ import { expect, test } from '../coverage.js';
 import { STUB_PAGE, fakeAdmin, openTab, signIn } from './adminApi.js';
 
 const TABS = [
-  { label: 'Today', href: '/admin', heading: 'Today' },
+  { label: 'Overview', href: '/admin', heading: 'Overview' },
+  { label: 'Today', href: '/admin/today', heading: 'Today' },
   { label: 'Schedule', href: '/admin/schedule', heading: 'Daily schedule' },
   { label: 'Eras', href: '/admin/eras', heading: 'Eras' },
   { label: 'Runs', href: '/admin/runs', heading: 'Runs' },
@@ -54,12 +55,41 @@ for (const from of TABS) {
   });
 }
 
-test('an unknown admin path opens Today', async ({ page }) => {
+test('an unknown admin path opens the Overview', async ({ page }) => {
   await fakeAdmin(page);
   await signIn(page);
   await openTab(page, '/admin/nope');
   await expect(
-    page.getByRole('navigation', { name: 'Admin' }).getByRole('link', { name: 'Today' }),
+    page.getByRole('navigation', { name: 'Admin' }).getByRole('link', { name: 'Overview' }),
   ).toHaveAttribute('aria-current', 'page');
-  await expect(page.getByRole('heading', { name: 'Today', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Overview', exact: true })).toBeVisible();
+});
+
+test('/admin/overview is the Overview at /admin; /admin/stats still opens Stats', async ({
+  page,
+}) => {
+  await fakeAdmin(page);
+  await signIn(page);
+  await openTab(page, '/admin/overview');
+  await expect(page).toHaveURL(/\/admin$/);
+  await expect(page.getByRole('heading', { name: 'Overview', level: 1 })).toBeVisible();
+  await openTab(page, '/admin/stats');
+  await expect(page.getByRole('heading', { name: 'Stats', level: 1 })).toBeVisible();
+  await expect(
+    page.getByRole('navigation', { name: 'Admin' }).getByRole('link', { name: 'Stats' }),
+  ).toHaveAttribute('aria-current', 'page');
+});
+
+test('the tabs sit in three labelled groups', async ({ page }) => {
+  await fakeAdmin(page);
+  await signIn(page);
+  await openTab(page, '/admin');
+  const nav = page.getByRole('navigation', { name: 'Admin' });
+  for (const [group, links] of [
+    ['Players', ['Overview', 'Players', 'Runs', 'Versus', 'Stats']],
+    ['Content', ['Today', 'Schedule', 'Eras']],
+    ['Support', ['Tickets', 'Log']],
+  ] as const) {
+    await expect(nav.getByRole('group', { name: group }).getByRole('link')).toHaveText([...links]);
+  }
 });

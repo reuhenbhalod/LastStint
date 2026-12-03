@@ -209,6 +209,24 @@ The credential is an ID token: Auth0's when `AUTH0_DOMAIN` and `AUTH0_CLIENT_ID`
 - **The result:** at the flag the room grades both players' calls (`gradeVersus`) and sends `result`.
 - **Storage:** a room's race lives in memory only. For the admin page the room keeps its row in `versus_rooms` (phase, players, lap; closed at the flag) and stores each finished match in `versus_matches` (migration 0030).
 
+### `POST /api/events` (player tracking, docs/admin-tracking-spec.md T2)
+
+The web app's anonymous ping, sent fire-and-forget (`fetch` with `keepalive`, `credentials: 'omit'`, `Content-Type: text/plain`; the browser ignores every answer). Body, at most 1 KB of JSON:
+
+```json
+{ "anonId": "<uuid>", "kind": "visit" | "start" | "finish", "mode": "daily" | "gauntlet" | "eras" | "versus" | "practice" | "tutorial", "page": "daily" | "gauntlet" | "eras" | "versus" | "tutorial" | "privacy" | "terms" | "credits", "device": "phone" | "tablet" | "desktop", "ref": "instagram.com" }
+```
+
+A start or finish needs `mode`; a visit has none and may have `page` and `ref` (a lower-case domain; anything else, or the site's own host, is stored as none). The Worker adds the time and Cloudflare's 2-letter country. Never stored: the IP, the user agent, a URL.
+
+| Status | When |
+|---|---|
+| `204` (empty) | Stored, or dropped by a cap (50 visits and 300 events per anonId per UTC day, 20,000 events in all per UTC day) or a database error |
+| `400 bad-request` | Body too large, not JSON, not an object, or a bad field |
+| `429 rate-limited` | Over 60 a minute from one IP (`EVENTS_LIMITER`, production only), checked before the body is read |
+
+Events are kept 395 days (about 13 months; the nightly cron deletes older ones). The counts are approximate and can be spoofed: the endpoint is public.
+
 ### `GET /api/announcement`
 
 `{ announcement: { id, text, tone, endsAt, createdAt } | null }`: the banner under the top bar (`tone` is `info` or `warning`; `endsAt` null means until cleared). One at a time; admins set it (below).
@@ -252,6 +270,7 @@ Same admin check. Every change is written to the audit log (`admin_log`, migrati
 | `POST /api/admin/players/:id/hide` `{ hidden }` | Hides the player from (or shows them on) the daily, Gauntlet and Eras leaderboards. They still play and their runs count for them |
 | `GET /api/admin/versus` | `{ matches, rooms }`: the last 100 finished matches, and the rooms open now (changed in the last 2 hours) |
 | `GET /api/admin/stats` | Daily (players a day for 30 days, the share not disqualified, the mean score, the most-missed calls of the last 7 days), Gauntlet (started, rounds survived, best run), Eras (attempts, stars and players per era), Versus (matches a day) and accounts (sign-ups a day, the share of recent players signed in) |
+| `GET /api/admin/overview` | The Overview (docs/admin-tracking-spec.md T4): unique players today, 7 and 30 days (with and without an account, new and returning, visitors), the visit → start → finish funnel per mode (a cohort of visitors, events only), per-mode players and plays, a 30-day trend (event numbers `null` before tracking began), countries, devices and referrers, and the 200 most recently seen players. `trackingFrom` is the oldest event kept |
 | `GET /api/admin/log?action&before` | The audit log, newest first, 200 at a time (`before`: an id, for the next page) |
 
 ### Tickets

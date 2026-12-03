@@ -1,4 +1,4 @@
-// The admin Today tab (/admin, docs/test-suite-spec.md S3): the health check (today's and
+// The admin Today tab (/admin/today, docs/test-suite-spec.md S3): the health check (today's and
 // tomorrow's race, the queue, the runs, stale days) with Refresh and Re-pin, and the
 // announcement: set it (text, tone, end time), see it showing, clear it, and the errors.
 import type { Page } from '@playwright/test';
@@ -11,7 +11,7 @@ const tile = (page: Page, label: string) =>
 test('the health check, Refresh and Re-pin stale days', async ({ page }) => {
   const api = await fakeAdmin(page);
   await signIn(page);
-  await openTab(page, '/admin');
+  await openTab(page, '/admin/today');
 
   await expect(page.getByText(`Today (${TODAY})`)).toBeVisible();
   await expect(page.getByText(`#40 · ${TODAY} · 2 runs`, { exact: true })).toBeVisible();
@@ -58,7 +58,7 @@ test('nothing scheduled, a full queue and no stale days', async ({ page }) => {
     s.today.runs = { total: 0, verified: 0, corrected: 0, unverified: 0 };
   });
   await signIn(page);
-  await openTab(page, '/admin');
+  await openTab(page, '/admin/today');
   await expect(page.getByText('Not scheduled')).toHaveCount(2);
   await expect(tile(page, 'Days queued (warn under 7)')).toHaveText('20');
   await expect(page.getByText('The queue is low.', { exact: false })).toHaveCount(0);
@@ -72,7 +72,7 @@ test('the health check failing to load', async ({ page }) => {
   const api = await fakeAdmin(page);
   api.fail('GET', '/api/admin/today', { status: 500, error: 'db-error' });
   await signIn(page);
-  await openTab(page, '/admin');
+  await openTab(page, '/admin/today');
   await expect(page.getByText('The server said db-error (500).')).toBeVisible();
   await expect(page.getByText('Loading…')).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Stale days' })).toHaveCount(0);
@@ -85,7 +85,7 @@ test('set an announcement with a tone and an end time, then clear it', async ({ 
   const api = await fakeAdmin(page);
   await signIn(page);
   const release = api.hold('GET', '/api/announcement');
-  await openTab(page, '/admin');
+  await openTab(page, '/admin/today');
   const showing = page.locator('.card', { hasText: 'Showing now' });
   await expect(showing).toContainText('Loading…');
   release();
@@ -144,7 +144,7 @@ test('an info announcement with no end, and a refused one', async ({ page }) => 
     };
   });
   await signIn(page);
-  await openTab(page, '/admin');
+  await openTab(page, '/admin/today');
   const showing = page.locator('.card', { hasText: 'Showing now' });
   await expect(showing).toContainText('New races this week. (info)');
 

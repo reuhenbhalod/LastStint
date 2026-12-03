@@ -14,6 +14,7 @@
 // tickets.ts (type-only imports, erased at run time).
 
 import type { Page } from '@playwright/test';
+import type { AdminOverview, Mode, RecentPlayer } from '../../src/admin/overview.js';
 import type { AdminPlayer } from '../../src/admin/players.js';
 import type { Ticket } from '../../src/admin/tickets.js';
 import type {
@@ -224,6 +225,217 @@ export const STATS: AdminStats = {
   },
 };
 
+const NO_PLAYS: Record<Mode, number> = {
+  daily: 0,
+  gauntlet: 0,
+  eras: 0,
+  versus: 0,
+  practice: 0,
+  tutorial: 0,
+};
+
+/** A recent player for the Overview fixture. */
+export function recent(key: string, over: Partial<RecentPlayer> = {}): RecentPlayer {
+  return {
+    key,
+    account: false,
+    name: '',
+    alias: '',
+    hidden: false,
+    firstSeen: iso(5),
+    lastSeen: iso(0),
+    plays: { ...NO_PLAYS },
+    country: null,
+    device: null,
+    ...over,
+  };
+}
+
+/** The 30 days to TODAY, oldest first. */
+const TREND_DATES = Array.from({ length: 30 }, (_, i) =>
+  new Date(Date.parse(`${TODAY}T00:00:00Z`) - (29 - i) * 86_400_000).toISOString().slice(0, 10),
+);
+
+/**
+ * The Overview (docs/admin-tracking-spec.md T4): tracking from 2026-11-05, two accounts (one
+ * hidden) and anonymous players, every mode, countries, devices and referrers, and 62 recent
+ * players (so "Show more" has a second page).
+ */
+export function overviewFixture(): AdminOverview {
+  const anon = Array.from({ length: 59 }, (_, i) =>
+    recent(`a${String(i).padStart(3, '0')}c0ffee-0000-4000-8000-000000000000`, {
+      alias: `Guest ${1000 + i}`,
+      firstSeen: iso(6),
+      lastSeen: iso(1 + (i % 6), '09:00:00'),
+      plays: { ...NO_PLAYS, daily: 1 },
+      country: i % 2 ? 'GB' : 'US',
+      device: i % 3 ? 'phone' : 'desktop',
+    }),
+  );
+  return {
+    today: TODAY,
+    trackingFrom: '2026-11-05',
+    windows: [
+      {
+        days: 1,
+        from: TODAY,
+        players: 14,
+        withAccount: 4,
+        anonymous: 10,
+        newPlayers: 6,
+        returning: 8,
+        visitors: 21,
+      },
+      {
+        days: 7,
+        from: '2026-11-05',
+        players: 48,
+        withAccount: 9,
+        anonymous: 39,
+        newPlayers: 30,
+        returning: 18,
+        visitors: 70,
+      },
+      {
+        days: 30,
+        from: '2026-10-13',
+        players: 95,
+        withAccount: 15,
+        anonymous: 80,
+        newPlayers: 60,
+        returning: 35,
+        visitors: 70,
+      },
+    ],
+    funnel: {
+      from: '2026-11-05',
+      visitors: 70,
+      starters: 49,
+      finishers: 35,
+      modes: [
+        { mode: 'daily', starters: 40, finishers: 32 },
+        { mode: 'gauntlet', starters: 8, finishers: 5 },
+        { mode: 'eras', starters: 4, finishers: 2 },
+        { mode: 'versus', starters: 0, finishers: 0 },
+        { mode: 'practice', starters: 2, finishers: 0 },
+        { mode: 'tutorial', starters: 6, finishers: 6 },
+      ],
+    },
+    modes: [
+      {
+        mode: 'daily',
+        players1: 12,
+        players7: 40,
+        players30: 80,
+        playersAll: 120,
+        starts30: null,
+        finishes30: 210,
+      },
+      {
+        mode: 'gauntlet',
+        players1: 2,
+        players7: 8,
+        players30: 15,
+        playersAll: 22,
+        starts30: 31,
+        finishes30: 44,
+      },
+      {
+        mode: 'eras',
+        players1: 1,
+        players7: 4,
+        players30: 4,
+        playersAll: 5,
+        starts30: 9,
+        finishes30: 6,
+      },
+      {
+        mode: 'versus',
+        players1: 0,
+        players7: 0,
+        players30: 0,
+        playersAll: 0,
+        starts30: 0,
+        finishes30: 0,
+        matches30: 0,
+      },
+      {
+        mode: 'practice',
+        players1: 0,
+        players7: 2,
+        players30: 2,
+        playersAll: 2,
+        starts30: 2,
+        finishes30: 0,
+      },
+      {
+        mode: 'tutorial',
+        players1: 1,
+        players7: 6,
+        players30: 6,
+        playersAll: 6,
+        starts30: 6,
+        finishes30: 6,
+      },
+    ],
+    trend: TREND_DATES.map((date, i) => {
+      const tracked = date >= '2026-11-05';
+      return {
+        date,
+        players: 3 + (i % 5),
+        withAccount: i % 3,
+        visitors: tracked ? 8 + (i % 4) : null,
+        starts: tracked ? 6 + (i % 3) : null,
+        finishes: tracked ? 4 + (i % 2) : null,
+      };
+    }),
+    countries: [
+      { key: 'GB', visitors: 30 },
+      { key: 'US', visitors: 25 },
+      { key: 'IN', visitors: 10 },
+      { key: 'unknown', visitors: 5 },
+    ],
+    devices: [
+      { key: 'phone', visitors: 50 },
+      { key: 'desktop', visitors: 15 },
+      { key: 'tablet', visitors: 5 },
+    ],
+    referrers: [
+      { key: 'direct', visitors: 40 },
+      { key: 'instagram.com', visitors: 20 },
+      { key: 't.co', visitors: 10 },
+    ],
+    recent: [
+      recent('p1', {
+        account: true,
+        name: 'Fast Ann',
+        firstSeen: iso(20),
+        lastSeen: iso(0, '11:00:00'),
+        plays: { ...NO_PLAYS, daily: 12, gauntlet: 3, eras: 2 },
+        country: 'GB',
+        device: 'phone',
+      }),
+      recent('7f3a9c21-1111-4111-8111-111111111111', {
+        alias: 'Late Apex',
+        firstSeen: iso(3),
+        lastSeen: iso(0, '10:30:00'),
+        plays: { ...NO_PLAYS, daily: 2, tutorial: 1 },
+        country: 'US',
+        device: 'desktop',
+      }),
+      recent('p2', {
+        account: true,
+        name: 'Bo',
+        hidden: true,
+        firstSeen: iso(9),
+        lastSeen: iso(0, '08:00:00'),
+        plays: { ...NO_PLAYS, gauntlet: 4 },
+      }),
+      ...anon,
+    ],
+  };
+}
+
 export interface State {
   email: string;
   announcement: Announcement | null;
@@ -237,6 +449,7 @@ export interface State {
   players: { total: number; players: AdminPlayer[] };
   versus: { rooms: LiveRoom[]; matches: VersusMatch[] };
   stats: AdminStats;
+  overview: AdminOverview;
   tickets: { tickets: Ticket[]; admins: string[]; me: string };
   log: { entries: LogEntry[]; actions: string[] };
 }
@@ -431,6 +644,7 @@ export function defaultState(): State {
       ],
     },
     stats: structuredClone(STATS),
+    overview: overviewFixture(),
     tickets: {
       admins: [EMAIL, OTHER],
       me: EMAIL,
@@ -828,6 +1042,7 @@ function answer(
   }
 
   if (path === '/api/admin/versus' && get) return s.versus;
+  if (path === '/api/admin/overview' && get) return s.overview;
   if (path === '/api/admin/stats' && get) return s.stats;
 
   if (path === '/api/admin/tickets' && get) return s.tickets;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import pools from '../../../../data/pools.json';
-import { TABS, adminTab } from './AdminPage.js';
+import { GROUPS, TABS, adminTab } from './AdminPage.js';
 import {
   type Pools,
   type VersusMatch,
@@ -23,27 +23,37 @@ import {
 } from './v2.js';
 
 describe('admin tabs', () => {
-  it('lists the nine tabs in the spec’s order', () => {
-    expect(TABS.map((t) => t.label)).toEqual([
-      'Today',
-      'Schedule',
-      'Eras',
-      'Runs',
-      'Players',
-      'Versus',
-      'Stats',
-      'Tickets',
-      'Log',
+  it('lists the ten tabs in three groups (docs/admin-tracking-spec.md T5)', () => {
+    expect(TABS.map((t) => `${t.group}: ${t.label}`)).toEqual([
+      'Players: Overview',
+      'Players: Players',
+      'Players: Runs',
+      'Players: Versus',
+      'Players: Stats',
+      'Content: Today',
+      'Content: Schedule',
+      'Content: Eras',
+      'Support: Tickets',
+      'Support: Log',
     ]);
+    expect(GROUPS).toEqual(['Players', 'Content', 'Support']);
+    expect(TABS.find((t) => t.id === 'overview')?.href).toBe('/admin');
+    expect(TABS.find((t) => t.id === 'today')?.href).toBe('/admin/today');
   });
 
-  it('routes /admin to Today and /admin/<tab> to its tab', () => {
-    expect(adminTab('/admin')).toBe('today');
-    expect(adminTab('/admin/')).toBe('today');
-    expect(adminTab('/admin/schedule')).toBe('schedule');
-    expect(adminTab('/admin/log/')).toBe('log');
+  it('routes /admin to the Overview and /admin/<tab> to its tab', () => {
+    expect(adminTab('/admin')).toBe('overview');
+    expect(adminTab('/admin/')).toBe('overview');
+    expect(adminTab('/admin/overview')).toBe('overview');
+    expect(adminTab('/admin/overview/')).toBe('overview');
+    expect(adminTab('/admin/nope')).toBe('overview');
     expect(adminTab('/admin/today')).toBe('today');
-    expect(adminTab('/admin/nope')).toBe('today');
+    expect(adminTab('/admin/today/')).toBe('today');
+    expect(adminTab('/admin/log/')).toBe('log');
+    for (const t of TABS) expect(adminTab(t.href)).toBe(t.id);
+    // The old URLs keep their pages.
+    expect(adminTab('/admin/stats')).toBe('stats');
+    expect(adminTab('/admin/schedule')).toBe('schedule');
   });
 });
 

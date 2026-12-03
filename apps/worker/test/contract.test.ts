@@ -112,6 +112,7 @@ const ADMIN_ROUTES: Array<[string, string, unknown?]> = [
   ['POST', '/api/admin/players/nope/hide', { hidden: true }],
   ['GET', '/api/admin/versus'],
   ['GET', '/api/admin/stats'],
+  ['GET', '/api/admin/overview'],
   ['GET', '/api/admin/tickets'],
   ['POST', '/api/admin/tickets', { title: 'A bug', category: 'bug' }],
   ['PATCH', '/api/admin/tickets/1', { status: 'done' }],
@@ -119,9 +120,9 @@ const ADMIN_ROUTES: Array<[string, string, unknown?]> = [
 ];
 
 describe('the route table', () => {
-  it('covers all 54 routes: 28 admin, 26 public', () => {
-    expect(ADMIN_ROUTES).toHaveLength(28);
-    expect(new Set(ADMIN_ROUTES.map(([m, p]) => `${m} ${p}`)).size).toBe(28);
+  it('covers all 56 routes: 29 admin, 27 public', () => {
+    expect(ADMIN_ROUTES).toHaveLength(29);
+    expect(new Set(ADMIN_ROUTES.map(([m, p]) => `${m} ${p}`)).size).toBe(29);
   });
 });
 
@@ -536,9 +537,14 @@ describe('admin routes: success, bad input, not found', () => {
     expect(await clear.json()).toEqual({ eraId: 10, releasedAt: null });
   });
 
-  it('GET /api/admin/today, /versus, /stats', async () => {
+  it('GET /api/admin/today, /versus, /stats, /overview', async () => {
     const token = await admin();
-    for (const p of ['/api/admin/today', '/api/admin/versus', '/api/admin/stats']) {
+    for (const p of [
+      '/api/admin/today',
+      '/api/admin/versus',
+      '/api/admin/stats',
+      '/api/admin/overview',
+    ]) {
       const res = await call('GET', p, { token });
       expect(res.status, p).toBe(200);
       expect(typeof (await res.json())).toBe('object');
@@ -1138,6 +1144,40 @@ describe('survivor routes', () => {
     const ip = freshIp();
     for (let i = 0; i < 10; i++) await call('POST', path, { ip, body: 'x' });
     await expectError(await call('POST', path, { ip, body: 'x' }), 429, 'rate-limited');
+  });
+});
+
+// ---- public: the event ping (docs/admin-tracking-spec.md T2) ------------------------------
+
+describe('event route', () => {
+  it('POST /api/events: 204, bad input 400, the rate limit 429', async () => {
+    const good = { anonId: ids.a, kind: 'visit', page: 'daily', device: 'phone' };
+    const ok = await call('POST', '/api/events', { body: good });
+    expect(ok.status).toBe(204);
+    expect(await ok.text()).toBe('');
+    await expectError(await call('POST', '/api/events', { body: 'x' }), 400, 'bad-request');
+    await expectError(
+      await call('POST', '/api/events', { body: big(1025) }),
+      400,
+      'bad-request',
+      'body too large',
+    );
+    await expectError(
+      await call('POST', '/api/events', { body: { ...good, anonId: 'nope' } }),
+      400,
+      'bad-request',
+      'anonId must be a UUID',
+    );
+    await expectError(
+      await call('POST', '/api/events', { body: [good] }),
+      400,
+      'bad-request',
+      'body must be a JSON object',
+    );
+    // 60 a minute from one IP (EVENTS_LIMITER), counted before the body is read.
+    const ip = freshIp();
+    for (let i = 0; i < 60; i++) await call('POST', '/api/events', { ip, body: 'x' });
+    await expectError(await call('POST', '/api/events', { ip, body: good }), 429, 'rate-limited');
   });
 });
 

@@ -8,6 +8,8 @@ import { Disclaimer } from '../components/Disclaimer.js';
 
 const CONTACT = 'purohit.abhiram@gmail.com';
 const UPDATED = '6 November 2026';
+/** The privacy policy's own date: visits and plays added (docs/admin-tracking-spec.md T6). */
+const PRIVACY_UPDATED = '2 December 2026';
 
 export function Page({
   title,
@@ -42,11 +44,11 @@ export function H({ children }: { children: React.ReactNode }) {
 
 export function Privacy() {
   return (
-    <Page title="Privacy policy">
+    <Page title="Privacy policy" updated={PRIVACY_UPDATED}>
       <p className="m-0">
         LastStint is a free, fan-made race-strategy game. This page says what it keeps about you,
-        why, and how to have it removed. There are no ads, no tracking scripts and no selling of
-        data.
+        why, and how to have it removed. There are no ads, no third-party tracking scripts and no
+        selling of data.
       </p>
       <H>What we keep</H>
       <ul className="m-0 flex flex-col gap-2 pl-5">
@@ -59,13 +61,21 @@ export function Privacy() {
           These make the daily results, the leaderboard and your streak.
         </li>
         <li>
+          <b>Visits and plays:</b> when the site opens, and when a race starts or reaches the flag,
+          the game notes your random player ID, the mode, the time, your country (worked out by
+          Cloudflare from your connection; the game never writes down your IP address), whether
+          you’re on a phone, tablet or computer, and the website that sent you here (its name only,
+          such as instagram.com). This counts how many people play. It isn’t shared, and it’s
+          deleted after about 13 months.
+        </li>
+        <li>
           <b>If you sign in</b> (with Google, or with an email and password): your name and email
           address from that account, the account’s ID, and the display name and favourite team you
           choose. The display name shows on the leaderboards; your email never does.
         </li>
         <li>
-          <b>Your IP address</b> is used for a moment to limit how often runs can be sent, and isn’t
-          stored by the game.
+          <b>Your IP address</b> is used for a moment to limit how often runs and visit notes can be
+          sent, and isn’t stored by the game.
         </li>
       </ul>
       <H>Who handles it</H>
