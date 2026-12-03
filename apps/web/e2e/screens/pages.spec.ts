@@ -5,6 +5,7 @@
 // Links off the site are answered by a stand-in page, so nothing leaves the machine.
 import type { Page } from '@playwright/test';
 import { expect, test } from '../coverage.js';
+import { recordPings } from '../events.js';
 import { loadRace, mockApi } from '../mock.js';
 import { shownLap } from './daily.js';
 import { type Answered, answerCall, fastLaps } from './gauntlet.js';
@@ -43,6 +44,7 @@ test.describe('tutorial', () => {
 
   test('the coach walks the race, step by step, to the result', async ({ page }) => {
     test.setTimeout(300_000);
+    const sent = recordPings(page);
     await fastLaps(page, 0.05);
     await offline(page);
     await page.goto('/tutorial');
@@ -120,6 +122,8 @@ test.describe('tutorial', () => {
       expect(titles).toContain(t);
     // Finish goes home, and the tutorial counts as done.
     await expect(page).toHaveURL('/');
+    // The tutorial race posted its start and finish (docs/admin-tracking-spec.md T3).
+    expect(sent.races()).toEqual(['start:tutorial', 'finish:tutorial']);
     expect(await page.evaluate((k) => localStorage.getItem(k), DONE_KEY)).toBe('1');
   });
 

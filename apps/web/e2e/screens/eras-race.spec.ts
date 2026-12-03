@@ -31,6 +31,7 @@ import {
   teamRadio,
   watchRadio,
 } from '../eras.js';
+import { recordPings } from '../events.js';
 
 test.describe.configure({ mode: 'parallel' });
 test.setTimeout(240_000);
@@ -1004,8 +1005,11 @@ for (const [era, id, cut, switched] of [
   test(`every call answered in turn: ${id}`, async ({ page }) => {
     const model = cut ? shortRace(loadEraRace(id), cut) : loadEraRace(id);
     const eras = await mockEras(page, [model], { lapScale: 0.1 });
+    const pinged = recordPings(page);
     await raceOn(page, `/eras/${era}/${id}`);
     const pressed = await playInTurn(page, model);
+    // The race posted its start and finish (docs/admin-tracking-spec.md T3).
+    await expect.poll(() => pinged.races()).toEqual(['start:eras', 'finish:eras']);
     expect(pressed.decisions.length + pressed.calls.length).toBeGreaterThan(1);
     // More than one answer of each kind of call pressed over the race.
     expect(new Set(pressed.calls).size).toBeGreaterThan(1);

@@ -12,6 +12,7 @@ import { surname } from '../data/names.js';
 import { RaceFileProvider } from '../data/provider.js';
 import { useTeamTheme } from '../game/teamTheme.js';
 import { useGame } from '../game/useGame.js';
+import { useRaceTracking } from '../game/useRaceTracking.js';
 import { clearRun } from '../state/storage.js';
 import { RaceScreen, type TutorialCall } from './RaceScreen.js';
 import { ResultScreen } from './ResultScreen.js';
@@ -193,6 +194,8 @@ export function Tutorial() {
     [model],
   );
   const phase = game.state?.phase ?? 'intro';
+  // Start and finish pings (docs/admin-tracking-spec.md T3).
+  useRaceTracking('tutorial', game.state?.phase);
   const lap = game.state?.race.lap ?? 0;
   const resultsShown = flagDone && phase !== 'finished' && phase !== 'submitting';
 

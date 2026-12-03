@@ -13,6 +13,7 @@ import { type ErasRoute, erasRoute } from './eras/catalog.js';
 import { VERSUS_ON } from './features.js';
 import { useFavouriteColour, useTeamTheme } from './game/teamTheme.js';
 import { useGame } from './game/useGame.js';
+import { dailyMode, useRaceTracking } from './game/useRaceTracking.js';
 import { Credits } from './screens/Credits.js';
 import { HowItWorks } from './screens/HowItWorks.js';
 import { IntroCard } from './screens/IntroCard.js';
@@ -114,6 +115,8 @@ function Game() {
   useEffect(() => {
     if (phase === 'intro' || phase === 'racing') setFlagDone(false);
   }, [phase]);
+  // Start and finish pings (docs/admin-tracking-spec.md T3): a live daily, or practice.
+  useRaceTracking(game.state ? dailyMode(game.state.meta.source) : undefined, phase);
   // A submitted run adds to the streak.
   const submitted = game.state?.submission.status;
   const { refresh } = account;

@@ -8,6 +8,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTeamTheme } from '../game/teamTheme.js';
 import { useGame } from '../game/useGame.js';
+import { useRaceTracking } from '../game/useRaceTracking.js';
 import { HowItWorks } from '../screens/HowItWorks.js';
 import { RaceScreen } from '../screens/RaceScreen.js';
 import { ResultScreen } from '../screens/ResultScreen.js';
@@ -88,6 +89,8 @@ export function EraRace({
   useEffect(() => {
     if (phase === 'intro' || phase === 'racing') setFlagDone(false);
   }, [phase]);
+  // Start and finish pings (docs/admin-tracking-spec.md T3).
+  useRaceTracking('eras', phase);
   // The attempt's difficulty, for the race screen's timer and information level (8.6).
   const attempt = eraDailyOf(game.daily);
   const eras = useMemo<ErasRace | undefined>(
