@@ -4,7 +4,8 @@
 // shared with a player's page.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ErrorLine, Heading, NoteLine, useAction } from './Notice.js';
+import { ErrorLine, NoteLine, useAction } from './Notice.js';
+import { Loading, PAGE, PageHeader } from './kit.js';
 import { errorText } from './tickets.js';
 import { btn, danger, field, primary } from './ui.js';
 import {
@@ -287,10 +288,13 @@ export function RunsPage() {
   const dayModes = shown.mode ? `${MODE_LABELS[shown.mode]} ` : '';
 
   return (
-    <section className="flex flex-col gap-4">
-      <Heading>Runs</Heading>
+    <section className={PAGE}>
+      <PageHeader
+        title="Runs"
+        sub={`Clear the date to search every day (with a player). Newest first, ${limit} at most.`}
+      />
       <form
-        className="flex flex-col gap-2 sm:flex-row sm:items-end"
+        className="card flex flex-col gap-2 sm:flex-row sm:items-end"
         onSubmit={(e) => {
           e.preventDefault();
           setOpen(null);
@@ -336,9 +340,6 @@ export function RunsPage() {
           Search
         </button>
       </form>
-      <p className="m-0 text-[12px] text-[var(--muted)]">
-        Clear the date to search every day (with a player). Newest first, {limit} at most.
-      </p>
       <ErrorLine text={error} />
       <NoteLine text={note} />
       {shown.date && (
@@ -372,7 +373,7 @@ export function RunsPage() {
       {runs ? (
         <RunsTable runs={runs} open={open?.id} onOpen={setOpen} />
       ) : (
-        !error && <p className="m-0 text-[14px] text-[var(--muted)]">Loading runs…</p>
+        !error && <Loading text="Loading runs…" />
       )}
     </section>
   );

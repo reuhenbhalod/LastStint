@@ -43,6 +43,8 @@ test('admin: announcement and schedule edits show in the game', async ({ page, b
   await expect(page.getByText(ADMIN_EMAIL)).toBeVisible();
 
   await test.step('Today: set the announcement', async () => {
+    // /admin is the Overview (docs/admin-tracking-spec.md T5); Today is its own tab.
+    await page.getByRole('navigation').getByRole('link', { name: 'Today' }).click();
     await page.getByLabel('New announcement').fill(BANNER);
     const set = page.waitForResponse((r) => r.url().endsWith('/api/admin/announcement'));
     await page.getByRole('button', { name: 'Set announcement' }).click();

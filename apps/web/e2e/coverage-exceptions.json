@@ -98,6 +98,13 @@
       "role": "link",
       "name": "versus",
       "reason": "Versus is out of the first release (PR #54, D2); the tab only shows in test builds."
+    },
+    {
+      "group": true,
+      "route": "/admin",
+      "role": "button",
+      "name": "open .+",
+      "reason": "The Overview's recent players: an account's row opens its page, named \"Open <name>\" by the player's name, so each fixture has its own; one component draws them all (OverviewPage Recent). admin-overview.spec presses one. Passes only if a row on /admin is pressed."
     }
   ]
 }

@@ -1,7 +1,7 @@
-// The admin tabs' shared bits: an error or note line, a stat tile, a section heading, and a
-// hook that runs a change and reports how it went.
+// The admin tabs' shared bits: an error or note line, and a hook that runs a change and reports
+// how it went. The layout pieces (PageHeader, Section, Tile, tables) are in kit.tsx.
 
-import { type ReactNode, useCallback, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { errorText } from './tickets.js';
 
 export function ErrorLine({ text }: { text: string | null }) {
@@ -22,25 +22,8 @@ export function NoteLine({ text }: { text: string | null }) {
   );
 }
 
-export function Tile({ label, value, warn }: { label: string; value: ReactNode; warn?: boolean }) {
-  return (
-    <div className={`card flex flex-col gap-1 ${warn ? '!border-[var(--flag)]' : ''}`}>
-      <dt className="text-[12px] text-[var(--muted)]">{label}</dt>
-      <dd className={`disp m-0 text-[22px] leading-tight ${warn ? 'text-[var(--flag)]' : ''}`}>
-        {value}
-      </dd>
-    </div>
-  );
-}
-
-export function Heading({ children, right }: { children: ReactNode; right?: ReactNode }) {
-  return (
-    <div className="flex flex-wrap items-center justify-between gap-3">
-      <h2 className="disp m-0 text-[20px] leading-none">{children}</h2>
-      {right}
-    </div>
-  );
-}
+// Tile and Heading live in kit.tsx (docs/admin-tracking-spec.md T5); re-exported for older imports.
+export { Heading, Tile } from './kit.js';
 
 /**
  * Run a change: busy while it runs, then its note (or the error), then `after` (a reload).

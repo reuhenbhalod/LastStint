@@ -7,6 +7,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { TicketCard } from './TicketCard.js';
 import { TicketEditor } from './TicketEditor.js';
+import { PAGE, PageHeader } from './kit.js';
 import {
   CATEGORIES,
   CATEGORY_LABELS,
@@ -156,18 +157,21 @@ export function TicketsPage() {
   );
 
   return (
-    <section className="mx-auto flex w-full max-w-3xl flex-col gap-4">
-      <div className="flex items-center justify-between gap-3">
-        <h1 className="disp m-0 text-[20px] leading-none">Tickets</h1>
-        <button
-          type="button"
-          className={primary}
-          onClick={() => setEditing('new')}
-          disabled={!tickets}
-        >
-          New ticket
-        </button>
-      </div>
+    <section className={`${PAGE} w-full max-w-3xl`}>
+      <PageHeader
+        title="Tickets"
+        sub="Changes to make to the game, grouped by kind."
+        right={
+          <button
+            type="button"
+            className={primary}
+            onClick={() => setEditing('new')}
+            disabled={!tickets}
+          >
+            New ticket
+          </button>
+        }
+      />
 
       <input
         type="search"

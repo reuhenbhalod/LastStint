@@ -1,7 +1,7 @@
 // Screenshots of the key screens only (docs/test-suite-spec.md D6), on the phone and the
 // desktop project: the Daily's card, its race plan at the takeover and a result; the Gauntlet's
 // lobby with its leaderboard; the Eras map in production, a race's intro and its results with
-// the stars; and the admin Today tab with an announcement. Each state is set up as the screen
+// the stars; the admin Today tab with an announcement, and the admin Overview. Each state is set up as the screen
 // specs set it up (the same mocks), with a fixed clock where the race doesn't have to run.
 // Nothing moves when the shot is taken: animations off, the caret hidden, the 3D view (a canvas)
 // masked, fonts loaded and the network idle.
@@ -187,10 +187,20 @@ test('Admin: Today with an announcement', async ({ page }) => {
     };
   });
   await signIn(page);
-  await openTab(page, '/admin');
+  await openTab(page, '/admin/today');
   await expect(page.getByText(`Today (${TODAY})`)).toBeVisible();
   await expect(page.locator('.card', { hasText: 'Showing now' })).toContainText(
     'Servers move tonight. (warning, until 2026-11-12 06:00 UTC)',
   );
   await shoot(page, 'admin-today.png');
+});
+
+test('Admin: the Overview', async ({ page }) => {
+  // fakeAdmin fixes the clock at 2026-11-11 12:00 UTC; the overview fixture is adminApi's.
+  await fakeAdmin(page);
+  await signIn(page);
+  await openTab(page, '/admin');
+  await expect(page.getByRole('heading', { name: 'Overview', level: 1 })).toBeVisible();
+  await expect(page.getByText('4 with an account · 10 without')).toBeVisible();
+  await shoot(page, 'admin-overview.png');
 });

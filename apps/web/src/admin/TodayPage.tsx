@@ -1,9 +1,10 @@
-// The admin page's Today tab (/admin, docs/admin-v2-spec.md A2): the health check (today's and
+// The admin page's Today tab (/admin/today, docs/admin-v2-spec.md A2): the health check (today's and
 // tomorrow's race, the queue, stale days, today's runs) and the announcement banner (A8).
 
 import { useCallback, useEffect, useState } from 'react';
 import { apiGet } from '../api.js';
-import { ErrorLine, Heading, NoteLine, Tile, useAction } from './Notice.js';
+import { ErrorLine, NoteLine, useAction } from './Notice.js';
+import { Empty, Loading, PAGE, PageHeader, Section, StatGrid, Tile } from './kit.js';
 import { errorText } from './tickets.js';
 import { btn, danger, field, inlineField, primary } from './ui.js';
 import {
@@ -20,7 +21,9 @@ import {
 
 function DayCard({ label, day }: { label: string; day: TodayDay | null }) {
   return (
-    <div className={`card flex flex-col gap-1 ${day ? '' : '!border-[var(--box)]'}`}>
+    <div
+      className={`flex flex-col gap-1 rounded-lg border bg-[var(--card-2)] px-3 py-2.5 ${day ? 'border-[var(--rule)]' : 'border-[var(--box)]'}`}
+    >
       <span className="text-[12px] text-[var(--muted)]">{label}</span>
       {day ? (
         <>
@@ -52,14 +55,13 @@ function AnnouncementForm() {
   }, [load, setError]);
 
   return (
-    <section className="flex flex-col gap-3">
-      <Heading>Announcement</Heading>
-      <p className="m-0 text-[13px] text-[var(--muted)]">
-        One banner at a time, under the top bar on every page. Players can dismiss it.
-      </p>
+    <Section
+      title="Announcement"
+      sub="One banner at a time, under the top bar on every page. Players can dismiss it."
+    >
       <ErrorLine text={error} />
       <NoteLine text={note} />
-      <div className="card flex flex-col gap-2">
+      <div className="flex flex-col gap-2 rounded-lg border border-[var(--rule)] bg-[var(--card-2)] px-3 py-2.5">
         <span className="text-[12px] text-[var(--muted)]">Showing now</span>
         {current === undefined ? (
           <span className="text-[14px] text-[var(--muted)]">Loading…</span>
@@ -91,7 +93,7 @@ function AnnouncementForm() {
         )}
       </div>
       <form
-        className="card flex flex-col gap-2"
+        className="flex flex-col gap-2"
         onSubmit={(e) => {
           e.preventDefault();
           run(async () => {
@@ -143,7 +145,7 @@ function AnnouncementForm() {
           </button>
         </div>
       </form>
-    </section>
+    </Section>
   );
 }
 
@@ -156,76 +158,70 @@ export function TodayPage() {
   }, [load, setError]);
 
   return (
-    <div className="flex flex-col gap-6">
-      <section className="flex flex-col gap-3">
-        <Heading
+    <div className={PAGE}>
+      <PageHeader
+        title="Today"
+        sub="The daily’s health (UTC) and the announcement banner."
+        right={
+          <button
+            type="button"
+            className={btn}
+            onClick={() => load().catch((e) => setError(errorText(e)))}
+          >
+            Refresh
+          </button>
+        }
+      />
+      <ErrorLine text={error} />
+      <NoteLine text={note} />
+      {!data ? (
+        !error && <Loading />
+      ) : (
+        <Section title="The daily">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <DayCard label={`Today (${data.today})`} day={data.days.today} />
+            <DayCard label="Tomorrow" day={data.days.tomorrow} />
+          </div>
+          <StatGrid cols={5}>
+            <Tile
+              label={`Days queued (warn under ${data.queue.warnUnder})`}
+              value={data.queue.days}
+              warn={data.queue.low}
+            />
+            <Tile label="Runs today" value={data.runs.total} />
+            <Tile label="Verified" value={data.runs.verified} />
+            <Tile label="Corrected" value={data.runs.corrected} warn={data.runs.corrected > 0} />
+            <Tile label="Not verified yet" value={data.runs.unverified} />
+          </StatGrid>
+          {data.queue.low && (
+            <p className="m-0 text-[14px] text-[var(--flag)]">
+              The queue is low. Schedule more days on the Schedule tab.
+            </p>
+          )}
+        </Section>
+      )}
+
+      {data && (
+        <Section
+          title="Stale days"
           right={
             <button
               type="button"
               className={btn}
-              onClick={() => load().catch((e) => setError(errorText(e)))}
+              disabled={busy || data.stale.length === 0}
+              onClick={() =>
+                run(async () => {
+                  const r = await repinDays();
+                  return `Re-pinned ${r.repinned.length} day(s)${r.skipped.length ? `; ${r.skipped.length} with runs left as they were` : ''}.`;
+                })
+              }
             >
-              Refresh
+              Re-pin stale days
             </button>
           }
         >
-          Today
-        </Heading>
-        <ErrorLine text={error} />
-        <NoteLine text={note} />
-        {!data ? (
-          !error && <p className="m-0 text-[14px] text-[var(--muted)]">Loading…</p>
-        ) : (
-          <>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <DayCard label={`Today (${data.today})`} day={data.days.today} />
-              <DayCard label="Tomorrow" day={data.days.tomorrow} />
-            </div>
-            <dl className="m-0 grid grid-cols-2 gap-3 sm:grid-cols-5">
-              <Tile
-                label={`Days queued (warn under ${data.queue.warnUnder})`}
-                value={data.queue.days}
-                warn={data.queue.low}
-              />
-              <Tile label="Runs today" value={data.runs.total} />
-              <Tile label="Verified" value={data.runs.verified} />
-              <Tile label="Corrected" value={data.runs.corrected} warn={data.runs.corrected > 0} />
-              <Tile label="Not verified yet" value={data.runs.unverified} />
-            </dl>
-            {data.queue.low && (
-              <p className="m-0 text-[14px] text-[var(--flag)]">
-                The queue is low. Schedule more days on the Schedule tab.
-              </p>
-            )}
-          </>
-        )}
-      </section>
-
-      {data && (
-        <section className="flex flex-col gap-3">
-          <Heading
-            right={
-              <button
-                type="button"
-                className={btn}
-                disabled={busy || data.stale.length === 0}
-                onClick={() =>
-                  run(async () => {
-                    const r = await repinDays();
-                    return `Re-pinned ${r.repinned.length} day(s)${r.skipped.length ? `; ${r.skipped.length} with runs left as they were` : ''}.`;
-                  })
-                }
-              >
-                Re-pin stale days
-              </button>
-            }
-          >
-            Stale days
-          </Heading>
           {data.stale.length === 0 ? (
-            <p className="m-0 text-[14px] text-[var(--muted)]">
-              Every scheduled day pins its race file’s current version.
-            </p>
+            <Empty>Every scheduled day pins its race file’s current version.</Empty>
           ) : (
             <ul className="m-0 flex list-none flex-col gap-1 p-0 text-[14px]">
               {data.stale.map((d) => (
@@ -236,7 +232,7 @@ export function TodayPage() {
               ))}
             </ul>
           )}
-        </section>
+        </Section>
       )}
 
       <AnnouncementForm />
