@@ -790,6 +790,7 @@ both projects (phone 390 px, desktop 1440 × 900):
 | `eras-intro.png` | Hungary 1992's intro |
 | `eras-results.png` | Hungary 1992's results with three new stars and the rewrite |
 | `admin-today.png` | Admin Today with a warning announcement |
+| `admin-overview.png` | Admin Overview (`/admin`) with the overview fixture: tracking from 5 Nov 2026, the daily's health, the player tiles (docs/admin-tracking-spec.md) |
 
 Each is set up with the screen specs' mocks. The clock is fixed (2026-11-11 12:00 UTC) except
 for the Eras results, whose race has to run to the flag (cut to its last two laps). Every shot
