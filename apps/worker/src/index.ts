@@ -11,6 +11,7 @@ import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import { adminEmails, registerAdmin } from './admin.js';
 import { registerAdminEras } from './adminEras.js';
 import { registerAdminLog } from './adminLog.js';
+import { registerAdminMarketing } from './adminMarketing.js';
 import { registerAdminOverview } from './adminOverview.js';
 import { registerAdminPlayers } from './adminPlayers.js';
 import { registerAdminRuns } from './adminRuns.js';
@@ -24,6 +25,7 @@ import { LEADERBOARD_SIZE, dailyStats, getDaily, getRun, leaderboard } from './d
 import { registerEras } from './eras.js';
 import { registerErasHistory } from './erasHistory.js';
 import { pruneEvents, registerEvents } from './events.js';
+import { registerInternalOverview } from './internalOverview.js';
 import { displayName } from './names.js';
 import { checkQueue, queueDays } from './ops.js';
 import { accountOf, playedDates, setProfile, signIn, streakOf } from './players.js';
@@ -81,6 +83,15 @@ export interface Env {
   FLOWS_TEST?: string;
   /** The flows' fixed "now" (ISO time), when a request sends no x-flows-now header. */
   FLOWS_NOW?: string;
+  /** The marketing Worker's read key for GET /api/internal/overview (a secret; unset: 503). */
+  INTERNAL_READ_KEY?: string;
+  /** The marketing Worker (laststint-marketing docs/spec.md §11.7), a Service Binding; unbound
+   * until the owner adds it to wrangler.jsonc (adminMarketing.ts answers 503 marketing-off). */
+  MARKETING?: Fetcher;
+  /** The shared secret the proxy sends the marketing Worker as X-Mkt-Proxy-Secret (a secret). */
+  MARKETING_PROXY_SECRET?: string;
+  /** The marketing browser run's own sign-in accounts (comma-separated): Marketing tab only. */
+  MARKETING_RUN_EMAILS?: string;
 }
 
 /** The survivor races and their seeds (data/pools.json, or the tests' own). */
@@ -154,6 +165,10 @@ registerAdminStats(app);
 registerAdminLog(app);
 // Player tracking's Overview (docs/admin-tracking-spec.md T4).
 registerAdminOverview(app);
+// The Marketing tab: a proxy to the marketing Worker (laststint-marketing docs/spec.md §11.7).
+registerAdminMarketing(app);
+// The marketing Worker's machine read of the Overview (laststint-marketing docs/spec.md §11.4).
+registerInternalOverview(app);
 registerAnnouncements(app);
 registerTickets(app);
 registerEras(app);

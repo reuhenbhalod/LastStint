@@ -10,6 +10,7 @@ export interface SentPing {
   page?: string;
   device: string;
   ref?: string;
+  campaign?: string;
 }
 
 /** Start recording /api/events posts (call before the page opens). */

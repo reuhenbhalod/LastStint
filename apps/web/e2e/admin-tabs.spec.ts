@@ -234,6 +234,7 @@ test('every admin tab opens and shows its content', async ({ page }) => {
     'Today',
     'Schedule',
     'Eras',
+    'Marketing',
     'Tickets',
     'Log',
   ]);

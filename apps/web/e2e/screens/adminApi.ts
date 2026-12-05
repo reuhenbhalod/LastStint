@@ -14,6 +14,13 @@
 // tickets.ts (type-only imports, erased at run time).
 
 import type { Page } from '@playwright/test';
+import type {
+  Contact,
+  MarketingSettings,
+  MarketingSummary,
+  QueueItemView,
+  Subreddit,
+} from '../../src/admin/marketing.js';
 import type { AdminOverview, Mode, RecentPlayer } from '../../src/admin/overview.js';
 import type { AdminPlayer } from '../../src/admin/players.js';
 import type { Ticket } from '../../src/admin/tickets.js';
@@ -405,6 +412,11 @@ export function overviewFixture(): AdminOverview {
       { key: 'instagram.com', visitors: 20 },
       { key: 't.co', visitors: 10 },
     ],
+    campaigns: [
+      { code: 'x-daily-34', visitors: 12, starters: 9, finishers: 6 },
+      { code: 'rd-formulaone-1204', visitors: 8, starters: 4, finishers: 2 },
+      { code: 'em-missedapex', visitors: 3, starters: 0, finishers: 0 },
+    ],
     recent: [
       recent('p1', {
         account: true,
@@ -438,6 +450,8 @@ export function overviewFixture(): AdminOverview {
 
 export interface State {
   email: string;
+  /** /api/admin/me's role: 'run' is the marketing browser run's own account (Marketing only). */
+  role?: 'owner' | 'run';
   announcement: Announcement | null;
   today: AdminToday;
   schedule: { today: string; days: TodayDay[] };
@@ -452,6 +466,281 @@ export interface State {
   overview: AdminOverview;
   tickets: { tickets: Ticket[]; admins: string[]; me: string };
   log: { entries: LogEntry[]; actions: string[] };
+  marketing: MarketingState;
+}
+
+// ---- Marketing (the marketing Worker behind /api/admin/marketing/*, its spec §4.4) ----------
+
+export interface MarketingState {
+  /** The proxy answers 503 marketing-off (the Worker isn't connected). */
+  off: boolean;
+  summary: MarketingSummary;
+  items: QueueItemView[];
+  settings: MarketingSettings;
+  contacts: Contact[];
+  /** Item IDs whose claim answers 429 cap-reached. */
+  capFull?: string[];
+  /** Bodies sent to POST /browser/drafts and /contacts/:id/replied. */
+  drafts: Record<string, unknown>[];
+  replied: Array<Record<string, unknown>>;
+  /** Sent Reddit item IDs GET /browser/checks lists as due (H1.6). */
+  checksDue?: string[];
+  /** Bodies sent to POST /browser/items/:id/check, with the item ID. */
+  checked?: Array<{ id: string; removed: boolean }>;
+  /** The subreddit registry (GET /subreddits). */
+  subreddits?: Subreddit[];
+  /** Runs started (POST /browser/runs) and ended (with their summary). */
+  runs?: Array<{ run_id: string; kind: string; summary?: string }>;
+  /** POST /browser/runs answers stop with this reason (kill switch, already ran). */
+  runStop?: string;
+  /** Bodies sent to POST /contacts. */
+  added?: Array<Record<string, unknown>>;
+}
+
+export function queueItem(id: string, over: Partial<QueueItemView> = {}): QueueItemView {
+  return {
+    id,
+    created_at: iso(0, '08:00:00'),
+    platform: 'x',
+    kind: 'x_post',
+    lane: 'approve',
+    target_key: 'x:self',
+    target_url: null,
+    target_label: '@LastStint',
+    payload: { text: `Draft ${id}` },
+    rationale: 'A daily post for today’s race.',
+    risk_note: null,
+    checks: [{ name: 'dedupe', pass: true }],
+    campaign: null,
+    status: 'pending',
+    status_reason: null,
+    edited: 0,
+    expires_at: iso(-1, '07:59:00'),
+    sent_at: null,
+    result_url: null,
+    error: null,
+    preview: null,
+    targetInfo: null,
+    latest_stats: null,
+    executor: 'browser',
+    ...over,
+  };
+}
+
+/** A 1×1 PNG, for the media preview. */
+export const PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+  'base64',
+);
+
+export function marketingFixture(): MarketingState {
+  return {
+    off: false,
+    drafts: [],
+    replied: [],
+    summary: {
+      today_pt: '2026-11-11',
+      killSwitch: false,
+      senderMode: 'dry',
+      budget: { monthUsd: 50, spentUsd: 12.4, reservedUsd: 1.3, remainingUsd: 37.6 },
+      caps: [
+        { bucket: 'x_own', used: 1, max: 4 },
+        { bucket: 'x_dm_first', used: 5, max: 5 },
+        { bucket: 'reddit_post', used: 0, max: 1 },
+      ],
+      pending: 4,
+      needsOwner: 2,
+      expiringToday: 1,
+      connections: {
+        x: { connected: true, account: '@LastStint' },
+        reddit: { connected: false, problem: 'token expired' },
+        google: { connected: true, account: 'hello@laststint.com' },
+        youtube: { connected: true },
+      },
+      lastRun: { kind: 'morning', startedAt: iso(0, '16:00:00'), endedAt: iso(0, '16:09:00') },
+    },
+    items: [
+      queueItem('q-x', {
+        created_at: iso(0, '09:00:00'),
+        payload: {
+          text: 'Today’s race: can you beat the real call? laststint.com/?c=x-daily-40',
+          media_keys: ['card-40'],
+        },
+        preview: 'Today’s race: can you beat the real call? laststint.com/?c=x-daily-40',
+        checks: [
+          { name: 'no @mentions', pass: true },
+          { name: 'length', pass: true },
+        ],
+      }),
+      queueItem('q-reddit', {
+        created_at: iso(0, '08:30:00'),
+        platform: 'reddit',
+        kind: 'reddit_post',
+        target_key: 'reddit:sub:formulaone',
+        target_url: 'https://www.reddit.com/r/formulaone',
+        target_label: 'r/formulaone',
+        payload: {
+          sub: 'formulaone',
+          kind: 'self',
+          title: 'I made a strategy game',
+          body: 'Hi all.',
+        },
+        // An older Worker sent the payload object as the preview; the card shows the payload's
+        // text instead of crashing.
+        preview: { sub: 'formulaone', title: 'I made a strategy game', body: 'Hi all.' },
+        rationale: 'Self-promotion Saturday thread allowed.',
+        risk_note: 'Mods remove low-effort posts.',
+        checks: { rules: { pass: true, detail: 'checked 10 min ago' }, cooldown: false },
+        expires_at: iso(-6),
+        targetInfo: {
+          subreddit: {
+            name: 'formulaone',
+            rulesSummary: 'Self-promotion on Saturdays only.',
+            rulesFetchedAt: iso(1),
+          },
+        },
+      }),
+      queueItem('q-email', {
+        created_at: iso(0, '08:00:00'),
+        platform: 'email',
+        kind: 'email_new',
+        target_key: 'email:ann@creator.test',
+        target_url: 'https://www.youtube.com/@anncreates',
+        target_label: 'Ann Creates',
+        payload: { to: 'ann@creator.test', subject: 'A daily F1 strategy game', body: 'Hi Ann,' },
+        rationale: 'Covers strategy calls weekly.',
+        targetInfo: {
+          creator: { name: 'Ann Creates', audience: 12000, fit: 4, hook: 'Monaco 1988 video' },
+        },
+      }),
+      queueItem('q-dm', {
+        created_at: iso(0, '07:00:00'),
+        kind: 'x_dm_first',
+        target_key: 'x:user:42',
+        target_url: 'https://x.com/f1fan',
+        target_label: '@f1fan',
+        payload: {
+          participant_id: '42',
+          username: 'f1fan',
+          text: 'Hi! Thought you might like this.',
+        },
+        targetInfo: { x: { author: 'f1fan', text: 'Who else misses refuelling?' } },
+      }),
+      queueItem('q-ready-x', {
+        status: 'approved',
+        target_label: '@LastStint (results)',
+        created_at: iso(1, '09:00:00'),
+        payload: { text: 'Can you beat the real call today? laststint.com/?c=x-daily-41' },
+      }),
+      queueItem('q-ready-email', {
+        status: 'approved',
+        platform: 'email',
+        kind: 'email_new',
+        target_key: 'email:cy@creator.test',
+        target_label: 'Cy Racing',
+        payload: { contact_id: 'c4', subject: 'A strategy game', body: 'Hi Cy,' },
+      }),
+      queueItem('q-claimed', {
+        status: 'sending',
+        platform: 'reddit',
+        kind: 'reddit_comment',
+        target_label: 'r/F1Technical thread',
+        lease_expires_at: iso(0, '12:10:00'),
+        claimed_by: 'browser:other@example.com',
+        payload: { text: 'Good question.' },
+      }),
+      queueItem('q-sent-email', {
+        status: 'sent',
+        sent_at: iso(2),
+        platform: 'email',
+        kind: 'email_new',
+        target_label: 'Dee Pits',
+        payload: { contact_id: 'c3', subject: 'Hello', body: 'Hi Dee,' },
+      }),
+      queueItem('q-manual', {
+        status: 'needs_owner',
+        executor: 'manual',
+        platform: 'reddit',
+        kind: 'reddit_post',
+        target_label: 'r/F1Game',
+        status_reason: 'reddit_mode manual: post it yourself',
+        result_url: 'https://www.reddit.com/r/F1Game/submit?title=Hi',
+        payload: { title: 'Hi', body: 'A strategy game.' },
+      }),
+      queueItem('q-discord', {
+        status: 'needs_owner',
+        executor: 'manual',
+        platform: 'discord',
+        kind: 'manual_dm',
+        target_label: 'F1 Strategy server',
+        target_url: 'https://discord.gg/example',
+        payload: { handle: 'mod', url: 'https://discord.gg/example', text: 'Hello mods.' },
+      }),
+      queueItem('q-sent', {
+        status: 'sent',
+        sent_at: iso(1),
+        target_label: '@LastStint',
+        result_url: 'https://x.com/LastStint/status/1',
+        latest_stats: { likes: 4, replies: 1 },
+      }),
+      queueItem('q-old', { status: 'sent', sent_at: iso(10), target_label: 'old one' }),
+    ],
+    settings: {
+      x_approval_until: '2026-11-25',
+      reddit_mode: 'api',
+      postal_address: '',
+      monthly_budget_usd: 50,
+      caps: { x_own: 4, x_dm_first: 5, reddit_post: 1 },
+    },
+    subreddits: [
+      {
+        name: 'formulaone',
+        cooldown_days: 14,
+        last_post_at: null,
+        removals: 0,
+        never: 0,
+        modmail_first: 0,
+        rules_summary: 'Self-promotion on Saturdays only.',
+      },
+      {
+        name: 'formula1',
+        cooldown_days: 30,
+        removals: 0,
+        never: 0,
+        modmail_first: 1,
+        rules_summary: 'Ask the mods first.',
+      },
+      {
+        name: 'f1game',
+        cooldown_days: 14,
+        removals: 2,
+        never: 1,
+        never_reason: 'two removals',
+        modmail_first: 0,
+      },
+    ],
+    contacts: [
+      {
+        id: 'c1',
+        name: 'Bo Laps',
+        platform: 'youtube',
+        url: 'https://www.youtube.com/@bolaps',
+        contact_route: 'about-page-manual',
+        email: null,
+        audience: 5400,
+        status: 'found',
+      },
+      {
+        id: 'c2',
+        name: 'Has Email',
+        platform: 'youtube',
+        url: 'https://www.youtube.com/@has',
+        contact_route: 'about-page-manual',
+        email: 'has@x.test',
+        status: 'ready',
+      },
+    ],
+  };
 }
 
 export function defaultState(): State {
@@ -698,6 +987,7 @@ export function defaultState(): State {
         },
       ],
     },
+    marketing: marketingFixture(),
   };
 }
 
@@ -809,13 +1099,25 @@ export async function fakeAdmin(page: Page, edit?: (s: State) => void): Promise<
         json: { error: rule.failure.error ?? 'http-error', detail: rule.failure.detail },
       });
     }
+    // The marketing Worker's share-card image (passed through by the proxy).
+    if (
+      path.startsWith('/api/admin/marketing/media/') &&
+      method === 'GET' &&
+      !state.marketing.off
+    ) {
+      return route.fulfill({ contentType: 'image/png', body: PNG });
+    }
     try {
       const json = answer(state, method, path, url.searchParams, body as Record<string, unknown>);
       if (json === undefined) return route.fulfill({ status: 404, json: { error: 'not-found' } });
       return route.fulfill({ json });
     } catch (e) {
       if (e instanceof Refused) {
-        return route.fulfill({ status: e.status, json: { error: e.error, detail: e.detail } });
+        const reasons = (e as Refused & { reasons?: string[] }).reasons;
+        return route.fulfill({
+          status: e.status,
+          json: { error: e.error, detail: e.detail, ...(reasons ? { reasons } : {}) },
+        });
       }
       throw e;
     }
@@ -864,7 +1166,9 @@ function answer(
 ): unknown {
   const get = method === 'GET';
   if (path === '/api/announcement' && get) return { announcement: s.announcement };
-  if (path === '/api/admin/me' && get) return { email: s.email };
+  if (path === '/api/admin/me' && get) {
+    return { email: s.email, admin: s.role !== 'run', role: s.role ?? 'owner' };
+  }
   if (path === '/api/admin/today' && get) return s.today;
 
   if (path === '/api/admin/announcement' && method === 'POST') {
@@ -1085,6 +1389,7 @@ function answer(
       .slice(0, 200);
     return { entries, actions: s.log.actions };
   }
+  if (path.startsWith('/api/admin/marketing/')) return marketing(s, method, path, q, b);
   return undefined;
 }
 
@@ -1106,4 +1411,296 @@ export function nextDialog(page: Page, accept: boolean): Promise<string> {
       resolve(text);
     });
   });
+}
+
+/** The marketing Worker's admin API (its spec §4.4), as the proxy passes it through. */
+function marketing(
+  s: State,
+  method: string,
+  path: string,
+  q: URLSearchParams,
+  b: Record<string, unknown>,
+): unknown {
+  const m = s.marketing;
+  if (m.off) throw new Refused(503, 'marketing-off', 'the marketing Worker is not connected');
+  const rest = path.slice('/api/admin/marketing'.length);
+  const get = method === 'GET';
+  // The proxy logs every change that succeeds (adminMarketing.ts).
+  const logged = <T>(v: T): T => {
+    audit(s, 'marketing', { method, path: rest });
+    return v;
+  };
+  if (rest === '/summary' && get) {
+    return {
+      ...m.summary,
+      pending: m.items.filter((i) => i.status === 'pending').length,
+      needsOwner: m.items.filter((i) => i.status === 'needs_owner').length,
+    };
+  }
+  if (rest === '/queue' && get) {
+    return { items: m.items.filter((i) => i.status === q.get('status')) };
+  }
+  if (rest === '/kill' && method === 'POST') {
+    m.summary.killSwitch = !!b.on;
+    return logged({ killSwitch: m.summary.killSwitch });
+  }
+  if (rest === '/settings' && get) return { settings: m.settings };
+  if (rest === '/settings' && method === 'PATCH') {
+    const caps = (b.caps ?? {}) as Record<string, number>;
+    for (const [k, v] of Object.entries(caps)) {
+      if (v > (m.settings.caps[k] ?? 0))
+        throw new Refused(400, 'cap-raise', `${k} can only be lowered`);
+    }
+    m.settings = {
+      ...m.settings,
+      ...b,
+      caps: { ...m.settings.caps, ...caps },
+    } as MarketingSettings;
+    return logged({ settings: m.settings });
+  }
+  if (rest === '/contacts' && get) return { contacts: m.contacts };
+  const ct = /^\/contacts\/([^/]+)$/.exec(rest);
+  if (ct && method === 'PATCH') {
+    const c = m.contacts.find((x) => x.id === ct[1]);
+    if (!c) throw new Refused(404, 'not-found');
+    if (b.status !== undefined) {
+      if (s.role === 'run' && b.status !== 'covered')
+        throw new Refused(403, 'owner-only', 'only the owner can change a contact’s status');
+      c.status = String(b.status);
+    }
+    if (b.email !== undefined) c.email = String(b.email);
+    return logged({ contact: c });
+  }
+  if (rest === '/contacts' && method === 'POST') {
+    m.added = [...(m.added ?? []), b];
+    const old = m.contacts.find((x) => x.url === b.url || x.name === b.name);
+    const contact: Contact = {
+      id: old?.id ?? `c-new-${m.contacts.length}`,
+      name: String(b.name),
+      platform: String(b.platform ?? 'youtube'),
+      url: String(b.url),
+      contact_route: String(b.contact_route ?? 'about-page-manual'),
+      email: typeof b.email === 'string' ? b.email : null,
+      status: String(b.status ?? 'found'),
+    };
+    if (old) Object.assign(old, contact);
+    else m.contacts.push(contact);
+    return logged({ contact, created: !old });
+  }
+  if (rest === '/subreddits' && get) return { subreddits: m.subreddits ?? [] };
+  const sr = /^\/subreddits\/([^/]+)$/.exec(rest);
+  if (sr && method === 'PATCH') {
+    if (s.role === 'run') throw new Refused(403, 'owner-only', 'only the owner can');
+    const sub = (m.subreddits ?? []).find((x) => x.name === sr[1]);
+    if (!sub) throw new Refused(404, 'not-found');
+    if (typeof b.never === 'boolean') {
+      sub.never = b.never ? 1 : 0;
+      sub.never_reason = b.never ? 'owner: never' : null;
+    }
+    return logged({ ok: true });
+  }
+  if (rest === '/browser/runs' && method === 'POST') {
+    if (m.runStop || m.summary.killSwitch) {
+      return logged({ run_id: 'run-stop', stop: true, reason: m.runStop ?? 'kill switch on' });
+    }
+    const run_id = `run-${(m.runs ?? []).length + 1}`;
+    m.runs = [...(m.runs ?? []), { run_id, kind: String(b.kind) }];
+    return logged({ run_id, stop: false, today_pt: m.summary.today_pt, x_own_posts_auto: false });
+  }
+  const re = /^\/browser\/runs\/([^/]+)\/end$/.exec(rest);
+  if (re && method === 'POST') {
+    const r = (m.runs ?? []).find((x) => x.run_id === re[1]);
+    if (!r) throw new Refused(404, 'not-found');
+    r.summary = String(b.summary);
+    return logged({ ok: true });
+  }
+  const qi = /^\/queue\/([^/]+)\/(approve|skip|never|mark-sent)$/.exec(rest);
+  if (qi && method === 'POST') {
+    const item = m.items.find((x) => x.id === qi[1]);
+    if (!item) throw new Refused(404, 'not-found');
+    const now = new Date(NOW).toISOString();
+    if (qi[2] !== 'skip' && qi[2] !== 'never' && s.role === 'run') {
+      throw new Refused(403, 'owner-only', 'only the owner can; the browser run cannot');
+    }
+    if (qi[2] === 'approve') {
+      const payload = b.payload as Record<string, string> | undefined;
+      if (payload && Object.values(payload).some((v) => /bad-link/.test(v))) {
+        throw Object.assign(new Refused(400, 'checks-failed', 'the edit failed its checks'), {
+          reasons: ['a link to another site'],
+        });
+      }
+      if (payload) {
+        item.payload = { ...item.payload, ...payload };
+        item.edited = 1;
+      }
+      if (m.summary.killSwitch) {
+        Object.assign(item, { status: 'blocked', status_reason: 'killed' });
+      } else if (item.executor === 'browser') {
+        // Amendment H1.1: approving a browser item only makes it claimable.
+        Object.assign(item, { status: 'approved' });
+      } else if (item.kind === 'x_dm_first') {
+        Object.assign(item, { status: 'blocked', status_reason: 'cap-reached' });
+      } else {
+        Object.assign(item, {
+          status: 'sent',
+          sent_at: now,
+          result_url: item.platform === 'x' ? 'https://x.com/LastStint/status/99' : null,
+          status_reason: item.platform === 'x' ? null : 'dry-run',
+        });
+      }
+      return logged({ ...item });
+    }
+    if (qi[2] === 'skip') {
+      item.status = 'skipped';
+      return logged({ ...item });
+    }
+    if (qi[2] === 'never') {
+      for (const i of m.items) {
+        if (i.target_key === item.target_key && i.status === 'pending') i.status = 'skipped';
+      }
+      return logged({ ...item });
+    }
+    if (qi[2] === 'mark-sent') {
+      Object.assign(item, { status: 'sent', sent_at: now, result_url: String(b.url) });
+      return logged({ ...item });
+    }
+  }
+  // The browser run (Amendment H1.3).
+  if (rest === '/browser/claimable' && get) {
+    if (m.summary.killSwitch) return { killed: true, items: [] };
+    return {
+      killed: false,
+      items: m.items
+        .filter((i) => i.status === 'approved' && i.executor === 'browser')
+        .map((i) => ({ ...i, attempts: i.attempts ?? 0, capRemaining: 3 })),
+    };
+  }
+  const bi = /^\/browser\/items\/([^/]+)\/(claim|posted|failed|release)$/.exec(rest);
+  if (bi && method === 'POST') {
+    const item = m.items.find((x) => x.id === bi[1]);
+    if (!item) throw new Refused(404, 'not-found');
+    const lease = `lease-${item.id}`;
+    if (bi[2] === 'claim') {
+      if (m.summary.killSwitch) throw new Refused(423, 'killed', 'the kill switch is on');
+      if (item.status !== 'approved') throw new Refused(409, 'not-claimable', 'not approved');
+      if (m.capFull?.includes(item.id))
+        throw new Refused(429, 'cap-reached', 'today’s cap is full');
+      const until = new Date(NOW + 15 * 60_000).toISOString();
+      Object.assign(item, {
+        status: 'sending',
+        lease_expires_at: until,
+        claimed_by: `browser:${s.email}`,
+      });
+      const email = item.platform === 'email';
+      const p = item.payload as Record<string, string>;
+      return logged({
+        item: { ...item, attempts: 1, capRemaining: 2 },
+        lease_id: lease,
+        lease_expires_at: until,
+        task: email
+          ? {
+              site: 'gmail',
+              action: 'compose_email',
+              open_url: 'https://mail.google.com/mail/u/0/#inbox?compose=new',
+              fields: {
+                to: 'cy@creator.test',
+                subject: p.subject,
+                body: `${p.body}\n\n1 Pit Lane`,
+              },
+              notes: ['Send from the LastStint Gmail account.'],
+            }
+          : {
+              site: 'x',
+              action: 'post',
+              open_url: 'https://x.com/compose/post',
+              fields: { text: p.text },
+              media: [],
+              notes: ['Post as @LastStint.'],
+            },
+      });
+    }
+    if (b.lease_id !== lease || item.status !== 'sending') {
+      throw new Refused(409, 'lease-mismatch', 'that lease isn’t this item’s');
+    }
+    if (bi[2] === 'posted') {
+      if (!/^https:\/\//.test(String(b.url))) throw new Refused(400, 'bad-url', 'not https');
+      Object.assign(item, {
+        status: 'sent',
+        sent_at: new Date(NOW).toISOString(),
+        result_url: b.url,
+      });
+    } else if (bi[2] === 'failed') {
+      Object.assign(
+        item,
+        b.landed === 'no'
+          ? { status: 'approved', status_reason: String(b.reason) }
+          : { status: 'needs_owner', status_reason: 'outcome-unknown' },
+      );
+    } else {
+      Object.assign(item, { status: 'approved', status_reason: String(b.reason) });
+    }
+    return logged({ item: { ...item } });
+  }
+  if (rest === '/browser/drafts' && method === 'POST') {
+    const text = Object.values(b)
+      .filter((v) => typeof v === 'string')
+      .join(' ');
+    if (/@\w/.test(String(b.text ?? ''))) {
+      throw Object.assign(new Refused(400, 'refused', 'the draft failed its checks'), {
+        reasons: ['mentions-other-account'],
+      });
+    }
+    const id = `q-new-${m.items.length}`;
+    m.items.push(
+      queueItem(id, {
+        kind: String(b.kind),
+        platform: String(b.kind).startsWith('reddit')
+          ? 'reddit'
+          : String(b.kind).startsWith('email')
+            ? 'email'
+            : 'x',
+        payload: b,
+        rationale: String(b.rationale),
+        created_at: new Date(NOW).toISOString(),
+        target_label: text.slice(0, 20),
+      }),
+    );
+    m.drafts.push(b);
+    return logged({ item_id: id, lane: 'approve', status: 'pending', executor: 'browser' });
+  }
+  // Removal checks (H1.6): a second removal in one sub makes it never.
+  if (rest === '/browser/checks' && get) {
+    return {
+      items: m.items
+        .filter((i) => i.status === 'sent' && m.checksDue?.includes(i.id))
+        .map((i) => ({
+          id: i.id,
+          kind: i.kind,
+          target_label: i.target_label,
+          result_url: i.result_url,
+          sent_at: i.sent_at,
+          sub: (i.payload as { sub?: string }).sub ?? null,
+        })),
+    };
+  }
+  const ck = /^\/browser\/items\/([^/]+)\/check$/.exec(rest);
+  if (ck && method === 'POST') {
+    const item = m.items.find((x) => x.id === ck[1]);
+    if (!item) throw new Refused(404, 'not-found');
+    if (item.status !== 'sent') throw new Refused(409, 'not-sent', `item is ${item.status}`);
+    m.checked = [...(m.checked ?? []), { id: item.id, removed: !!b.removed }];
+    const sub = (item.payload as { sub?: string }).sub;
+    const removals = m.checked.filter(
+      (c) =>
+        c.removed &&
+        (m.items.find((x) => x.id === c.id)?.payload as { sub?: string } | undefined)?.sub === sub,
+    ).length;
+    return logged({ ok: true, removed: !!b.removed, subNever: !!b.removed && removals >= 2 });
+  }
+  const rp = /^\/contacts\/([^/]+)\/replied$/.exec(rest);
+  if (rp && method === 'POST') {
+    m.replied.push({ id: rp[1] as string, ...b });
+    return logged({ contact: { id: rp[1], status: b.opt_out ? 'do_not_contact' : 'replied' } });
+  }
+  return undefined;
 }

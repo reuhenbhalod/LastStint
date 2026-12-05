@@ -15,6 +15,7 @@ const TABS = [
   { label: 'Stats', href: '/admin/stats', heading: 'Stats' },
   { label: 'Tickets', href: '/admin/tickets', heading: 'Tickets' },
   { label: 'Log', href: '/admin/log', heading: 'Log' },
+  { label: 'Marketing', href: '/admin/marketing', heading: 'Marketing' },
 ];
 
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
@@ -80,7 +81,7 @@ test('/admin/overview is the Overview at /admin; /admin/stats still opens Stats'
   ).toHaveAttribute('aria-current', 'page');
 });
 
-test('the tabs sit in three labelled groups', async ({ page }) => {
+test('the tabs sit in four labelled groups', async ({ page }) => {
   await fakeAdmin(page);
   await signIn(page);
   await openTab(page, '/admin');
@@ -88,6 +89,7 @@ test('the tabs sit in three labelled groups', async ({ page }) => {
   for (const [group, links] of [
     ['Players', ['Overview', 'Players', 'Runs', 'Versus', 'Stats']],
     ['Content', ['Today', 'Schedule', 'Eras']],
+    ['Growth', ['Marketing']],
     ['Support', ['Tickets', 'Log']],
   ] as const) {
     await expect(nav.getByRole('group', { name: group }).getByRole('link')).toHaveText([...links]);

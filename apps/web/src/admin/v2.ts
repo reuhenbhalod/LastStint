@@ -356,6 +356,7 @@ export const ACTION_LABELS: Record<string, string> = {
   'ticket-create': 'New ticket',
   'ticket-status': 'Ticket status',
   'ticket-delete': 'Delete ticket',
+  marketing: 'Marketing',
 };
 
 /** One line saying what a logged change did. */
@@ -395,6 +396,8 @@ export function logSummary(e: Pick<LogEntry, 'action' | 'detail'>): string {
       return `#${s(d.id)} ${s(d.from)} to ${s(d.to)}`;
     case 'ticket-delete':
       return `#${s(d.id)} deleted`;
+    case 'marketing':
+      return `${s(d.method)} ${s(d.path)}`;
     default:
       return JSON.stringify(e.detail);
   }

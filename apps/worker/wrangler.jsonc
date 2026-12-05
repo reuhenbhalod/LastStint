@@ -66,6 +66,19 @@
 
   "observability": { "enabled": true },
 
+  // The marketing Worker (laststint-marketing docs/spec.md §11.7, D4): the admin page's Marketing
+  // tab reaches it through /api/admin/marketing/* (src/adminMarketing.ts), over a Service Binding
+  // in this account. Off until the owner sets it up (laststint-marketing docs/setup.md): without
+  // the binding, or without the MARKETING_PROXY_SECRET secret, the tab answers 503 marketing-off.
+  // Deploy the marketing Worker first (a binding to a Worker that doesn't exist may fail this
+  // deploy, VERIFY), then uncomment this line and the staging one below and set the secrets:
+  //   npx wrangler secret put MARKETING_PROXY_SECRET        (the marketing Worker's PROXY_SECRET)
+  //   npx wrangler secret put INTERNAL_READ_KEY             (GET /api/internal/overview)
+  "services": [{ "binding": "MARKETING", "service": "laststint-marketing" }],
+  // The Chrome run's own Google account goes in the var MARKETING_RUN_EMAILS (comma-separated,
+  // never also in ADMIN_EMAILS): it sees only the Marketing tab, and the marketing Worker refuses
+  // it the owner's actions (approve, settings, ...; laststint-marketing spec H1.7).
+
   // Staging (docs/staging.md): the pitwall-staging Worker on its own D1, with Eras test mode
   // on. Deploy with `wrangler deploy --env staging`. Wrangler does not inherit vars, D1,
   // triggers or ratelimits into an env, so each is set here.
@@ -88,6 +101,10 @@
       // To add one, give it a namespace_id of its own (not production's 4101 or 4103), e.g.
       //   "ratelimits": [{ "name": "RUNS_LIMITER", "namespace_id": "4102", "simple": { "limit": 10, "period": 60 } }]
       "ratelimits": [],
+      // The staging marketing Worker (optional; see "services" above). Secrets for staging:
+      //   npx wrangler secret put MARKETING_PROXY_SECRET --env staging
+      //   npx wrangler secret put INTERNAL_READ_KEY --env staging
+      // "services": [{ "binding": "MARKETING", "service": "laststint-marketing-staging" }],
       "vars": {
         // The staging website (pitwall-web-staging, apps/web env.staging). localhost:5173 is
         // always allowed too, so a local web build pointed at this API also works.

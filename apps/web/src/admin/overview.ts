@@ -71,7 +71,16 @@ export interface AdminOverview {
   countries: Array<{ key: string; visitors: number }>;
   devices: Array<{ key: string; visitors: number }>;
   referrers: Array<{ key: string; visitors: number }>;
+  /** Marketing links (?c=), the last 30 days, a cohort per code (adminOverview.ts). */
+  campaigns: CampaignRow[];
   recent: RecentPlayer[];
+}
+
+export interface CampaignRow {
+  code: string;
+  visitors: number;
+  starters: number;
+  finishers: number;
 }
 
 export const getOverview = () => adminCall<AdminOverview>('/api/admin/overview');
@@ -147,4 +156,22 @@ export const FILTER_LABELS: Record<RecentFilter, string> = {
 export function filterRecent(list: RecentPlayer[], filter: RecentFilter): RecentPlayer[] {
   if (filter === 'all') return list;
   return list.filter((p) => (filter === 'account' ? p.account : !p.account));
+}
+
+/** Where a campaign code's links were shared, from its prefix (laststint-marketing spec §11.1). */
+export function campaignPlatform(code: string): string {
+  const prefix = code.split('-', 1)[0] ?? '';
+  return (
+    (
+      {
+        x: 'X',
+        rd: 'Reddit',
+        em: 'Email',
+        dc: 'Discord',
+        pr: 'Press',
+        tt: 'TikTok',
+        ig: 'Instagram',
+      } as Record<string, string>
+    )[prefix] ?? 'Other'
+  );
 }

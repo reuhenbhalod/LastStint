@@ -117,12 +117,15 @@ const ADMIN_ROUTES: Array<[string, string, unknown?]> = [
   ['POST', '/api/admin/tickets', { title: 'A bug', category: 'bug' }],
   ['PATCH', '/api/admin/tickets/1', { status: 'done' }],
   ['DELETE', '/api/admin/tickets/1'],
+  // The Marketing tab's proxy (adminMarketing.ts): one route, any method; two shown here.
+  ['GET', '/api/admin/marketing/summary'],
+  ['POST', '/api/admin/marketing/queue/q1/approve', {}],
 ];
 
 describe('the route table', () => {
-  it('covers all 56 routes: 29 admin, 27 public', () => {
-    expect(ADMIN_ROUTES).toHaveLength(29);
-    expect(new Set(ADMIN_ROUTES.map(([m, p]) => `${m} ${p}`)).size).toBe(29);
+  it('covers all 59 routes: 31 admin (the marketing proxy counted per method shown), 28 public', () => {
+    expect(ADMIN_ROUTES).toHaveLength(31);
+    expect(new Set(ADMIN_ROUTES.map(([m, p]) => `${m} ${p}`)).size).toBe(31);
   });
 });
 
@@ -197,6 +200,7 @@ describe('admin auth, every admin route', () => {
       admin: true,
       email: 'other@example.com',
       sub: 'google-admin',
+      role: 'owner',
     });
   });
 });
@@ -204,6 +208,32 @@ describe('admin auth, every admin route', () => {
 // ---- admin: each route's own contract -----------------------------------------------------
 
 describe('admin routes: success, bad input, not found', () => {
+  it('ANY /api/admin/marketing/*: forwarded 200, 503 marketing-off, 400 bad path or big body', async () => {
+    const ok = await call('GET', '/api/admin/marketing/summary', { token: await admin() });
+    expect(ok.status).toBe(200);
+    expect(await ok.json()).toMatchObject({ pending: 2 });
+    await expectError(
+      await callWith({ MARKETING: undefined }, 'GET', '/api/admin/marketing/summary', {
+        token: await admin(),
+      }),
+      503,
+      'marketing-off',
+      'the marketing Worker is not connected',
+    );
+    await expectError(
+      await call('GET', '/api/admin/marketing/Bad.Path', { token: await admin() }),
+      400,
+      'bad-request',
+      'bad marketing path',
+    );
+    await expectError(
+      await call('POST', '/api/admin/marketing/kill', { token: await admin(), body: big(65_537) }),
+      400,
+      'bad-request',
+      'body too large',
+    );
+  });
+
   it('GET /api/admin/races and /api/admin/players', async () => {
     const races = await call('GET', '/api/admin/races', { token: await admin() });
     expect(races.status).toBe(200);
@@ -1178,6 +1208,36 @@ describe('event route', () => {
     const ip = freshIp();
     for (let i = 0; i < 60; i++) await call('POST', '/api/events', { ip, body: 'x' });
     await expectError(await call('POST', '/api/events', { ip, body: good }), 429, 'rate-limited');
+  });
+});
+
+// ---- internal: the marketing Worker's read (laststint-marketing docs/spec.md §11.4) --------
+
+describe('internal route', () => {
+  it('GET /api/internal/overview: 503 without a key, 401 bad key, 200 without recent', async () => {
+    const key = 'contract-internal-key';
+    await expectError(
+      await callWith({ INTERNAL_READ_KEY: '' }, 'GET', '/api/internal/overview', { token: key }),
+      503,
+      'internal-off',
+    );
+    const on = { INTERNAL_READ_KEY: key };
+    await expectError(await callWith(on, 'GET', '/api/internal/overview'), 401, 'bad-key');
+    await expectError(
+      await callWith(on, 'GET', '/api/internal/overview', { token: 'wrong' }),
+      401,
+      'bad-key',
+    );
+    await expectError(
+      await callWith(on, 'GET', '/api/internal/overview', { token: await admin() }),
+      401,
+      'bad-key',
+    );
+    const ok = await callWith(on, 'GET', '/api/internal/overview', { token: key });
+    expect(ok.status).toBe(200);
+    const body = (await ok.json()) as Record<string, unknown>;
+    expect(body.recent).toBeUndefined();
+    expect(body.campaigns).toEqual([]);
   });
 });
 
