@@ -24,6 +24,8 @@ export const LOG_ACTIONS = [
   'ticket-create',
   'ticket-status',
   'ticket-delete',
+  // A change made on the Marketing tab, through the proxy (adminMarketing.ts): { method, path }.
+  'marketing',
 ] as const;
 
 export type LogAction = (typeof LOG_ACTIONS)[number];

@@ -117,12 +117,15 @@ const ADMIN_ROUTES: Array<[string, string, unknown?]> = [
   ['POST', '/api/admin/tickets', { title: 'A bug', category: 'bug' }],
   ['PATCH', '/api/admin/tickets/1', { status: 'done' }],
   ['DELETE', '/api/admin/tickets/1'],
+  // The Marketing tab's proxy (adminMarketing.ts): one route, any method; two shown here.
+  ['GET', '/api/admin/marketing/summary'],
+  ['POST', '/api/admin/marketing/queue/q1/approve', {}],
 ];
 
 describe('the route table', () => {
-  it('covers all 57 routes: 29 admin, 28 public', () => {
-    expect(ADMIN_ROUTES).toHaveLength(29);
-    expect(new Set(ADMIN_ROUTES.map(([m, p]) => `${m} ${p}`)).size).toBe(29);
+  it('covers all 59 routes: 31 admin (the marketing proxy counted per method shown), 28 public', () => {
+    expect(ADMIN_ROUTES).toHaveLength(31);
+    expect(new Set(ADMIN_ROUTES.map(([m, p]) => `${m} ${p}`)).size).toBe(31);
   });
 });
 
@@ -204,6 +207,32 @@ describe('admin auth, every admin route', () => {
 // ---- admin: each route's own contract -----------------------------------------------------
 
 describe('admin routes: success, bad input, not found', () => {
+  it('ANY /api/admin/marketing/*: forwarded 200, 503 marketing-off, 400 bad path or big body', async () => {
+    const ok = await call('GET', '/api/admin/marketing/summary', { token: await admin() });
+    expect(ok.status).toBe(200);
+    expect(await ok.json()).toMatchObject({ pending: 2 });
+    await expectError(
+      await callWith({ MARKETING: undefined }, 'GET', '/api/admin/marketing/summary', {
+        token: await admin(),
+      }),
+      503,
+      'marketing-off',
+      'the marketing Worker is not connected',
+    );
+    await expectError(
+      await call('GET', '/api/admin/marketing/Bad.Path', { token: await admin() }),
+      400,
+      'bad-request',
+      'bad marketing path',
+    );
+    await expectError(
+      await call('POST', '/api/admin/marketing/kill', { token: await admin(), body: big(65_537) }),
+      400,
+      'bad-request',
+      'body too large',
+    );
+  });
+
   it('GET /api/admin/races and /api/admin/players', async () => {
     const races = await call('GET', '/api/admin/races', { token: await admin() });
     expect(races.status).toBe(200);

@@ -11,6 +11,7 @@ import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import { adminEmails, registerAdmin } from './admin.js';
 import { registerAdminEras } from './adminEras.js';
 import { registerAdminLog } from './adminLog.js';
+import { registerAdminMarketing } from './adminMarketing.js';
 import { registerAdminOverview } from './adminOverview.js';
 import { registerAdminPlayers } from './adminPlayers.js';
 import { registerAdminRuns } from './adminRuns.js';
@@ -162,6 +163,8 @@ registerAdminStats(app);
 registerAdminLog(app);
 // Player tracking's Overview (docs/admin-tracking-spec.md T4).
 registerAdminOverview(app);
+// The Marketing tab: a proxy to the marketing Worker (laststint-marketing docs/spec.md §11.7).
+registerAdminMarketing(app);
 // The marketing Worker's machine read of the Overview (laststint-marketing docs/spec.md §11.4).
 registerInternalOverview(app);
 registerAnnouncements(app);

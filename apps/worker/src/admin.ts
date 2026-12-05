@@ -21,6 +21,9 @@
 //
 // Player tracking (docs/admin-tracking-spec.md) adds the Overview's endpoint in
 // adminOverview.ts (GET /api/admin/overview), fed by the public event ping in events.ts.
+//
+// Marketing (laststint-marketing docs/spec.md §11) adds the Marketing tab's proxy to the
+// marketing Worker in adminMarketing.ts (/api/admin/marketing/*).
 
 import type { Context } from 'hono';
 import { logAdmin } from './adminLog.js';
