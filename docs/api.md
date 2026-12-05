@@ -214,10 +214,10 @@ The credential is an ID token: Auth0's when `AUTH0_DOMAIN` and `AUTH0_CLIENT_ID`
 The web app's anonymous ping, sent fire-and-forget (`fetch` with `keepalive`, `credentials: 'omit'`, `Content-Type: text/plain`; the browser ignores every answer). Body, at most 1 KB of JSON:
 
 ```json
-{ "anonId": "<uuid>", "kind": "visit" | "start" | "finish", "mode": "daily" | "gauntlet" | "eras" | "versus" | "practice" | "tutorial", "page": "daily" | "gauntlet" | "eras" | "versus" | "tutorial" | "privacy" | "terms" | "credits", "device": "phone" | "tablet" | "desktop", "ref": "instagram.com" }
+{ "anonId": "<uuid>", "kind": "visit" | "start" | "finish", "mode": "daily" | "gauntlet" | "eras" | "versus" | "practice" | "tutorial", "page": "daily" | "gauntlet" | "eras" | "versus" | "tutorial" | "privacy" | "terms" | "credits", "device": "phone" | "tablet" | "desktop", "ref": "instagram.com", "campaign": "x-daily-34" }
 ```
 
-A start or finish needs `mode`; a visit has none and may have `page` and `ref` (a lower-case domain; anything else, or the site's own host, is stored as none). The Worker adds the time and Cloudflare's 2-letter country. Never stored: the IP, the user agent, a URL.
+A start or finish needs `mode`; a visit has none and may have `page` and `ref` (a lower-case domain; anything else, or the site's own host, is stored as none). A visit may also have `campaign`, the `?c=` tag of a link the game's marketing shared (migration 0035, laststint-marketing docs/spec.md §11): a platform prefix (`x`, `rd`, `em`, `dc`, `pr`, `tt`, `ig`), a hyphen, then lower-case words or numbers joined by single hyphens, at most 40 characters (`CAMPAIGN_RE` in `events.ts`). An invalid code is stored as none and the visit is still stored; a start or finish ignores it. The Worker adds the time and Cloudflare's 2-letter country. Never stored: the IP, the user agent, a URL.
 
 | Status | When |
 |---|---|
@@ -226,6 +226,17 @@ A start or finish needs `mode`; a visit has none and may have `page` and `ref` (
 | `429 rate-limited` | Over 60 a minute from one IP (`EVENTS_LIMITER`, production only), checked before the body is read |
 
 Events are kept 395 days (about 13 months; the nightly cron deletes older ones). The counts are approximate and can be spoofed: the endpoint is public.
+
+### `GET /api/internal/overview` (the marketing Worker, laststint-marketing docs/spec.md §11.4)
+
+A machine read for the marketing Worker's `laststint-data` MCP server: `Authorization: Bearer <INTERNAL_READ_KEY>` (a secret, `wrangler secret put INTERNAL_READ_KEY`; compared in constant time). Answers the admin Overview (`GET /api/admin/overview`) without `recent`.
+
+| Status | When |
+|---|---|
+| `200` | The Overview, no recent players |
+| `401 bad-key` | No `Authorization: Bearer`, or the wrong key |
+| `429 rate-limited` | `RUNS_LIMITER` (key `internal:<ip>`), when bound |
+| `503 internal-off` | `INTERNAL_READ_KEY` is not set |
 
 ### `GET /api/announcement`
 
@@ -270,7 +281,7 @@ Same admin check. Every change is written to the audit log (`admin_log`, migrati
 | `POST /api/admin/players/:id/hide` `{ hidden }` | Hides the player from (or shows them on) the daily, Gauntlet and Eras leaderboards. They still play and their runs count for them |
 | `GET /api/admin/versus` | `{ matches, rooms }`: the last 100 finished matches, and the rooms open now (changed in the last 2 hours) |
 | `GET /api/admin/stats` | Daily (players a day for 30 days, the share not disqualified, the mean score, the most-missed calls of the last 7 days), Gauntlet (started, rounds survived, best run), Eras (attempts, stars and players per era), Versus (matches a day) and accounts (sign-ups a day, the share of recent players signed in) |
-| `GET /api/admin/overview` | The Overview (docs/admin-tracking-spec.md T4): unique players today, 7 and 30 days (with and without an account, new and returning, visitors), the visit → start → finish funnel per mode (a cohort of visitors, events only), per-mode players and plays, a 30-day trend (event numbers `null` before tracking began), countries, devices and referrers, and the 200 most recently seen players. `trackingFrom` is the oldest event kept |
+| `GET /api/admin/overview` | The Overview (docs/admin-tracking-spec.md T4): unique players today, 7 and 30 days (with and without an account, new and returning, visitors), the visit → start → finish funnel per mode (a cohort of visitors, events only), per-mode players and plays, a 30-day trend (event numbers `null` before tracking began), countries, devices and referrers, the 200 most recently seen players, and `campaigns` (the last 30 days, per `?c=` code: visitors, those of them who started, those who also finished; top 50 by finishers then visitors). `trackingFrom` is the oldest event kept |
 | `GET /api/admin/log?action&before` | The audit log, newest first, 200 at a time (`before`: an id, for the next page) |
 
 ### Tickets

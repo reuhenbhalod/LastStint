@@ -3,13 +3,16 @@
 // (adminOverview.ts). Public, no sign-in, and never a reason for the game to fail: the browser
 // ignores every answer.
 //
-//   POST /api/events   text/plain JSON { anonId, kind, mode?, page?, device, ref? }
+//   POST /api/events   text/plain JSON { anonId, kind, mode?, page?, device, ref?, campaign? }
 //                      -> 204 (stored, or dropped by a cap), 400 bad-request, 429 rate-limited
 //
 // Never stored: an IP address (the rate limiter reads it for that moment only), a user agent, a
 // URL or a query string. The referrer is a validated domain, the country Cloudflare's 2-letter
-// code. The numbers are approximate and can be spoofed: anyone can post made-up events, so the
-// caps below bound the damage, they don't make the counts trustworthy.
+// code. A visit may carry `campaign`, the short ?c= tag of a link the game's marketing shared
+// (CAMPAIGN_RE, laststint-marketing docs/spec.md §11): the one value taken from a query string,
+// validated here; an invalid one is dropped, not refused. The numbers are approximate and can be
+// spoofed: anyone can post made-up events, so the caps below bound the damage, they don't make
+// the counts trustworthy.
 
 import type { Hono } from 'hono';
 import { addDays, todayUtc } from './dates.js';
@@ -42,6 +45,20 @@ export const EVENTS_PER_DAY = 20_000;
 export const EVENTS_KEEP_DAYS = 395;
 
 const DOMAIN_RE = /^[a-z0-9-]+(\.[a-z0-9-]+)+$/;
+
+/**
+ * A campaign code: a platform prefix (x, rd Reddit, em email, dc Discord, pr press, tt TikTok,
+ * ig Instagram), then lower-case words joined by single hyphens; at most CAMPAIGN_MAX characters.
+ * The same pattern is in apps/web/src/data/track.ts and the marketing repo's
+ * packages/shared/campaign.ts; each repo's tests pin the same examples.
+ */
+export const CAMPAIGN_RE = /^(x|rd|em|dc|pr|tt|ig)-[a-z0-9]+(-[a-z0-9]+)*$/;
+export const CAMPAIGN_MAX = 40;
+
+/** A stored campaign code, or null (none, not a string, too long or not the pattern). */
+export function cleanCampaign(v: unknown): string | null {
+  return typeof v === 'string' && v.length <= CAMPAIGN_MAX && CAMPAIGN_RE.test(v) ? v : null;
+}
 const COUNTRY_RE = /^[A-Z0-9]{2}$/;
 
 /** Cloudflare's country for the request (`request.cf.country`), or null (none, or not a code). */
@@ -77,6 +94,8 @@ export interface EventRow {
   page: string | null;
   device: string;
   ref: string | null;
+  /** A visit's campaign code (cleanCampaign); null otherwise. */
+  campaign: string | null;
 }
 
 const oneOf = <T extends string>(list: readonly T[], v: unknown): v is T =>
@@ -101,10 +120,20 @@ export function parseEvent(body: unknown, own: string[]): EventRow {
       page: (b.page as string | undefined) ?? null,
       device: b.device,
       ref: cleanRef(b.ref, own),
+      campaign: cleanCampaign(b.campaign),
     };
   }
   if (!oneOf(MODES, b.mode)) throw bad('a start or finish needs a mode');
-  return { anonId: b.anonId, kind: b.kind, mode: b.mode, page: null, device: b.device, ref: null };
+  // A start or finish never carries a campaign: only the visit says where someone came from.
+  return {
+    anonId: b.anonId,
+    kind: b.kind,
+    mode: b.mode,
+    page: null,
+    device: b.device,
+    ref: null,
+    campaign: null,
+  };
 }
 
 /** The day the global cap was last logged for (one console.error per isolate per day). */
@@ -124,8 +153,8 @@ export async function storeEvent(
   const day = at.slice(0, 10);
   const res = await db
     .prepare(
-      `INSERT INTO events (at, day, anon_id, kind, mode, page, country, device, referrer)
-       SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9
+      `INSERT INTO events (at, day, anon_id, kind, mode, page, country, device, referrer, campaign)
+       SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?13
        WHERE COALESCE((SELECT n FROM event_days WHERE day = ?2), 0) < ?10
          AND (SELECT COUNT(*) FROM events WHERE anon_id = ?3 AND day = ?2) < ?11
          AND (?4 <> 'visit' OR (SELECT COUNT(*) FROM events
@@ -144,6 +173,7 @@ export async function storeEvent(
       EVENTS_PER_DAY,
       EVENTS_PER_ANON,
       VISITS_PER_ANON,
+      e.campaign,
     )
     .run();
   const stored = (res.meta.changes ?? 0) > 0;

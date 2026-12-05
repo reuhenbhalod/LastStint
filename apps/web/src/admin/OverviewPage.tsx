@@ -13,6 +13,7 @@ import {
   MODES,
   MODE_NAMES,
   type RecentFilter,
+  campaignPlatform,
   countryName,
   dayText,
   deviceName,
@@ -250,6 +251,31 @@ function WhereFrom({ o }: { o: AdminOverview }) {
   );
 }
 
+function Campaigns({ o }: { o: AdminOverview }) {
+  return (
+    <Section
+      title="Campaigns (30 days)"
+      sub="Visitors who opened a marketing link (its ?c= tag), then those of them who started a race, then those who also reached the flag."
+    >
+      <DataTable
+        head={['Code', 'Platform', 'Visitors', 'Started', 'Finished', 'Finish rate']}
+        text={[0, 1]}
+        empty="No campaign links yet. Links with ?c= show here."
+        rows={o.campaigns.map((c) => [
+          <span key="code" className="font-mono">
+            {c.code}
+          </span>,
+          campaignPlatform(c.code),
+          c.visitors,
+          c.starters,
+          c.finishers,
+          share(c.finishers, c.visitors),
+        ])}
+      />
+    </Section>
+  );
+}
+
 function Recent({ o, reload }: { o: AdminOverview; reload: () => Promise<void> }) {
   const [filter, setFilter] = useState<RecentFilter>('all');
   const [shown, setShown] = useState(PAGE_SIZE);
@@ -385,6 +411,7 @@ export function OverviewPage() {
             <Modes o={o} />
           </div>
           <WhereFrom o={o} />
+          <Campaigns o={o} />
           <Recent o={o} reload={load} />
         </>
       )}

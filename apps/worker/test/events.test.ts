@@ -12,8 +12,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import legalSource from '../../web/src/screens/Legal.tsx?raw';
 import { addDays, todayUtc } from '../src/dates.js';
 import {
+  CAMPAIGN_MAX,
   EVENTS_KEEP_DAYS,
   EVENTS_PER_DAY,
+  cleanCampaign,
   countryOf,
   ownHosts,
   parseEvent,
@@ -59,6 +61,7 @@ interface Row {
   country: string | null;
   device: string;
   referrer: string | null;
+  campaign: string | null;
 }
 
 const rows = async () =>
@@ -158,6 +161,57 @@ describe('POST /api/events', () => {
     ]);
   });
 
+  it('stores a valid campaign code on a visit only (laststint-marketing spec §11.3)', async () => {
+    expect((await ping({ ...visit, campaign: 'x-daily-34' })).status).toBe(204);
+    // Invalid, too long or not a string: dropped, and the visit is still stored.
+    for (const campaign of ['X-daily', 'yt-abc', `x-${'a'.repeat(CAMPAIGN_MAX - 1)}`, 42, null]) {
+      expect((await ping({ ...visit, campaign })).status).toBe(204);
+    }
+    // A start or finish ignores it.
+    for (const kind of ['start', 'finish']) {
+      const res = await ping({
+        anonId: ids.a,
+        kind,
+        mode: 'daily',
+        device: 'phone',
+        campaign: 'x-a',
+      });
+      expect(res.status).toBe(204);
+    }
+    const r = await rows();
+    expect(r.map((x) => x.campaign)).toEqual([
+      'x-daily-34',
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+    ]);
+    expect(r).toHaveLength(8);
+  });
+
+  it('pins the campaign pattern (the same examples as the web app and the marketing repo)', () => {
+    for (const ok of [
+      'x-daily-34',
+      'rd-formulaone-1204',
+      'em-missedapex',
+      'dc-a',
+      'pr-1',
+      'tt-x',
+      'ig-a-b-c',
+    ]) {
+      expect(cleanCampaign(ok), ok).toBe(ok);
+    }
+    const long = `x-${'a'.repeat(39)}`; // 41 characters
+    expect(long).toHaveLength(41);
+    expect(cleanCampaign(`x-${'a'.repeat(38)}`)).toHaveLength(40);
+    for (const bad of ['X-daily', 'x-', 'yt-abc', 'x--a', long, 'x-daily_34', 'x-a-', '', 'x']) {
+      expect(cleanCampaign(bad), bad).toBeNull();
+    }
+  });
+
   it('keeps a 2-character country code only', () => {
     expect(countryOf({ cf: { country: 'GB' } })).toBe('GB');
     expect(countryOf({ cf: { country: 'T1' } })).toBe('T1');
@@ -175,6 +229,7 @@ describe('POST /api/events', () => {
       page: 'daily',
       device: 'phone',
       ref: 'www.t.co',
+      campaign: null,
     });
     expect(() => parseEvent([visit], [])).toThrow();
   });
@@ -279,7 +334,7 @@ describe('POST /api/events', () => {
     }
   });
 
-  it('the events table has exactly the spec’s columns', async () => {
+  it('the events table has exactly the specs’ columns (0034, then 0035’s campaign)', async () => {
     const { results } = await env.DB.prepare('PRAGMA table_info(events)').all<{ name: string }>();
     expect(results.map((r) => r.name)).toEqual([
       'id',
@@ -292,6 +347,7 @@ describe('POST /api/events', () => {
       'country',
       'device',
       'referrer',
+      'campaign',
     ]);
   });
 });

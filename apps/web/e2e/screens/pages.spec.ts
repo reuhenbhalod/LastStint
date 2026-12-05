@@ -254,7 +254,7 @@ test.describe('tutorial', () => {
 
 test.describe('legal and credits', () => {
   for (const [path, heading, updated] of [
-    ['/privacy', 'Privacy policy', '2 December 2026'],
+    ['/privacy', 'Privacy policy', '4 December 2026'],
     ['/terms', 'Terms of use', '6 November 2026'],
     ['/credits', 'Credits', '8 November 2026'],
   ] as const) {
@@ -287,6 +287,22 @@ test.describe('legal and credits', () => {
       await expect(osm).toHaveURL('https://www.openstreetmap.org/copyright');
     });
   }
+
+  test('a marketing link: the visit carries its ?c= tag, then the address bar drops it', async ({
+    page,
+  }) => {
+    const sent = recordPings(page);
+    await offline(page);
+    await page.goto('/privacy?c=x-test-1&keep=1#top');
+    await expect(page.getByRole('heading', { name: 'Privacy policy', level: 1 })).toBeVisible();
+    await expect.poll(() => sent.pings.filter((p) => p.kind === 'visit').length).toBe(1);
+    expect(sent.pings[0]).toMatchObject({ kind: 'visit', page: 'privacy', campaign: 'x-test-1' });
+    expect(new URL(page.url()).pathname + new URL(page.url()).search).toBe('/privacy?keep=1');
+    expect(new URL(page.url()).hash).toBe('#top');
+    await expect(
+      page.getByText('If you opened the game from a link we shared', { exact: false }),
+    ).toBeVisible();
+  });
 
   test('privacy and terms: contact and cross links', async ({ page }) => {
     await offline(page);

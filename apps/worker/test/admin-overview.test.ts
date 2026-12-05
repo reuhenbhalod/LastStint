@@ -4,7 +4,12 @@
 
 import { SELF, env } from 'cloudflare:test';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { type AdminOverview, RECENT_LIMIT, topWithOther } from '../src/adminOverview.js';
+import {
+  type AdminOverview,
+  CAMPAIGN_LIMIT,
+  RECENT_LIMIT,
+  topWithOther,
+} from '../src/adminOverview.js';
 import { addDays } from '../src/dates.js';
 import { displayName } from '../src/names.js';
 import { idToken, schedule, today } from './helpers.js';
@@ -30,11 +35,17 @@ async function event(
   n: number,
   kind: string,
   mode: string | null,
-  opts: { time?: string; country?: string | null; device?: string; referrer?: string | null } = {},
+  opts: {
+    time?: string;
+    country?: string | null;
+    device?: string;
+    referrer?: string | null;
+    campaign?: string | null;
+  } = {},
 ) {
   await env.DB.prepare(
-    `INSERT INTO events (at, day, anon_id, kind, mode, page, country, device, referrer)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO events (at, day, anon_id, kind, mode, page, country, device, referrer, campaign)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   )
     .bind(
       ts(n, opts.time),
@@ -46,6 +57,7 @@ async function event(
       opts.country ?? null,
       opts.device ?? 'phone',
       opts.referrer ?? null,
+      opts.campaign ?? null,
     )
     .run();
 }
@@ -372,5 +384,71 @@ describe('GET /api/admin/overview', () => {
     expect(o.recent[0]?.key).toBe(uuid(1000 + RECENT_LIMIT + 4));
     expect(o.windows[0]?.visitors).toBe(RECENT_LIMIT + 5);
     expect(o.windows[0]?.players).toBe(0);
+  });
+});
+
+describe('the Overview campaigns (laststint-marketing spec §11.4)', () => {
+  it('is empty without campaign visits', async () => {
+    await seed();
+    expect((await overview()).campaigns).toEqual([]);
+  });
+
+  it('counts each code as a cohort of visitors: visitors, then starters, then finishers', async () => {
+    const X1 = uuid(21); // x-a: visits twice, starts and finishes
+    const X2 = uuid(22); // x-a: starts only
+    const X3 = uuid(23); // x-a: visits only
+    const R1 = uuid(24); // rd-b: starts and finishes another mode
+    const E1 = uuid(25); // em-c: a finish without a start (not a finisher, as in the funnel)
+    const O1 = uuid(26); // x-old: a visit 40 days ago, outside the window
+    await event(X1, 2, 'visit', null, { campaign: 'x-a' });
+    await event(X1, 1, 'visit', null, { campaign: 'x-a' });
+    await event(X1, 1, 'start', 'daily');
+    await event(X1, 1, 'finish', 'daily');
+    await event(X2, 3, 'visit', null, { campaign: 'x-a' });
+    await event(X2, 3, 'start', 'eras');
+    await event(X3, 0, 'visit', null, { campaign: 'x-a' });
+    await event(R1, 4, 'visit', null, { campaign: 'rd-b' });
+    await event(R1, 4, 'start', 'gauntlet');
+    await event(R1, 4, 'finish', 'tutorial');
+    await event(E1, 5, 'visit', null, { campaign: 'em-c' });
+    await event(E1, 5, 'finish', 'daily');
+    await event(O1, 40, 'visit', null, { campaign: 'x-old' });
+    // A visit without a code isn't a campaign.
+    await event(uuid(27), 0, 'visit', null);
+    expect((await overview()).campaigns).toEqual([
+      { code: 'x-a', visitors: 3, starters: 2, finishers: 1 },
+      { code: 'rd-b', visitors: 1, starters: 1, finishers: 1 },
+      { code: 'em-c', visitors: 1, starters: 0, finishers: 0 },
+    ]);
+  });
+
+  it('a browser linked to an account counts as its account', async () => {
+    await account(P, 'Pilot');
+    await link(A, P);
+    await event(A, 1, 'visit', null, { campaign: 'x-a' });
+    await event(P, 1, 'visit', null, { campaign: 'x-a' });
+    await event(P, 1, 'start', 'daily');
+    expect((await overview()).campaigns).toEqual([
+      { code: 'x-a', visitors: 1, starters: 1, finishers: 0 },
+    ]);
+  });
+
+  it('sorts by finishers, visitors, then code, and keeps the top 50', async () => {
+    const n = CAMPAIGN_LIMIT + 5;
+    await env.DB.batch(
+      Array.from({ length: n }, (_, i) =>
+        env.DB.prepare(
+          `INSERT INTO events (at, day, anon_id, kind, mode, page, device, campaign)
+           VALUES (?, ?, ?, 'visit', NULL, 'daily', 'phone', ?)`,
+        ).bind(ts(1), day(1), uuid(100 + i), `x-c${String(n - i).padStart(3, '0')}`),
+      ),
+    );
+    // One code with two visitors goes first.
+    await event(uuid(300), 1, 'visit', null, { campaign: 'x-c055' });
+    const c = (await overview()).campaigns;
+    expect(c).toHaveLength(CAMPAIGN_LIMIT);
+    expect(c[0]).toEqual({ code: 'x-c055', visitors: 2, starters: 0, finishers: 0 });
+    expect(c[1]?.code).toBe('x-c001');
+    expect(c.at(-1)?.code).toBe('x-c049');
   });
 });

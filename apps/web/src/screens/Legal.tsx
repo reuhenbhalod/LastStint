@@ -8,8 +8,9 @@ import { Disclaimer } from '../components/Disclaimer.js';
 
 const CONTACT = 'purohit.abhiram@gmail.com';
 const UPDATED = '6 November 2026';
-/** The privacy policy's own date: visits and plays added (docs/admin-tracking-spec.md T6). */
-const PRIVACY_UPDATED = '2 December 2026';
+/** The privacy policy's own date: visits and plays added (docs/admin-tracking-spec.md T6), then
+ * the campaign tag of a shared link (laststint-marketing docs/spec.md §11.3). */
+const PRIVACY_UPDATED = '4 December 2026';
 
 export function Page({
   title,
@@ -65,8 +66,9 @@ export function Privacy() {
           the game notes your random player ID, the mode, the time, your country (worked out by
           Cloudflare from your connection; the game never writes down your IP address), whether
           you’re on a phone, tablet or computer, and the website that sent you here (its name only,
-          such as instagram.com). This counts how many people play. It isn’t shared, and it’s
-          deleted after about 13 months.
+          such as instagram.com). If you opened the game from a link we shared, the visit also notes
+          that link’s short tag (such as x-daily-34), and nothing else from the address. This counts
+          how many people play. It isn’t shared, and it’s deleted after about 13 months.
         </li>
         <li>
           <b>If you sign in</b> (with Google, or with an email and password): your name and email

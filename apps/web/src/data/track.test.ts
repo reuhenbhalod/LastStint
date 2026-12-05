@@ -2,10 +2,13 @@
 // domain, one visit per page load, and a sender that never throws and never blocks.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  CAMPAIGN_MAX,
+  campaignFrom,
   deviceClass,
   referrerDomain,
   resetVisitForTests,
   send,
+  stripCampaign,
   trackRace,
   trackVisit,
 } from './track.js';
@@ -42,6 +45,58 @@ describe('referrerDomain', () => {
     );
     expect(referrerDomain('https://t.co/xyz', 'laststint.com')).toBe('t.co');
     expect(referrerDomain('not a url', 'laststint.com')).toBeNull();
+  });
+});
+
+describe('campaign codes (laststint-marketing spec §11.1, §11.5)', () => {
+  it('pins the same examples as the Worker and the marketing repo', () => {
+    for (const ok of ['x-daily-34', 'rd-formulaone-1204', 'em-missedapex']) {
+      expect(campaignFrom(`?c=${ok}`), ok).toBe(ok);
+    }
+    const long = `x-${'a'.repeat(39)}`;
+    expect(long).toHaveLength(CAMPAIGN_MAX + 1);
+    for (const bad of ['X-daily', 'x-', 'yt-abc', 'x--a', long, 'x-daily_34']) {
+      expect(campaignFrom(`?c=${bad}`), bad).toBeNull();
+    }
+    expect(campaignFrom(`?c=x-${'a'.repeat(38)}`)).toHaveLength(CAMPAIGN_MAX);
+  });
+
+  it('reads c among other parameters, and nothing when there is none', () => {
+    expect(campaignFrom('?race=abc&c=x-a&view=3d')).toBe('x-a');
+    expect(campaignFrom('c=rd-b')).toBe('rd-b');
+    expect(campaignFrom('')).toBeNull();
+    expect(campaignFrom('?view=3d')).toBeNull();
+    expect(campaignFrom('?c=')).toBeNull();
+  });
+
+  const fakeHistory = () => {
+    const calls: Array<[unknown, string, string | undefined]> = [];
+    return {
+      calls,
+      state: { keep: 1 },
+      replaceState(data: unknown, unused: string, url?: string) {
+        calls.push([data, unused, url]);
+      },
+    };
+  };
+
+  it('strips c, valid or not, keeping the path, the other parameters, the hash and the state', () => {
+    const h = fakeHistory();
+    expect(stripCampaign({ href: 'https://laststint.com/eras?x=1&c=x-a&y=2#top' }, h)).toBe(true);
+    expect(h.calls).toEqual([[{ keep: 1 }, '', '/eras?x=1&y=2#top']]);
+    const h2 = fakeHistory();
+    expect(stripCampaign({ href: 'https://laststint.com/?c=NOT_VALID' }, h2)).toBe(true);
+    expect(h2.calls).toEqual([[{ keep: 1 }, '', '/']]);
+    const h3 = fakeHistory();
+    expect(stripCampaign({ href: 'https://laststint.com/admin?c=x-a' }, h3)).toBe(true);
+    expect(h3.calls[0]?.[2]).toBe('/admin');
+  });
+
+  it('leaves a URL without c alone', () => {
+    const h = fakeHistory();
+    expect(stripCampaign({ href: 'https://laststint.com/?race=a#b' }, h)).toBe(false);
+    expect(h.calls).toEqual([]);
+    expect(stripCampaign({ href: 'not a url' }, h)).toBe(false);
   });
 });
 
@@ -137,6 +192,24 @@ describe('sending', () => {
     });
     // No URL, path or user agent.
     expect(JSON.stringify(body)).not.toMatch(/https?:|Mozilla|\//);
+  });
+
+  it('a visit carries a valid campaign code from the address bar, never an invalid one', async () => {
+    vi.stubGlobal('location', {
+      hostname: 'laststint.com',
+      pathname: '/',
+      search: '?c=x-daily-34',
+    });
+    trackVisit('daily');
+    await flush();
+    const body = JSON.parse((fetchMock.mock.calls[0]?.[1] as RequestInit).body as string);
+    expect(body).toMatchObject({ kind: 'visit', campaign: 'x-daily-34' });
+    resetVisitForTests();
+    vi.stubGlobal('location', { hostname: 'laststint.com', pathname: '/', search: '?c=yt-abc' });
+    trackVisit('daily');
+    await flush();
+    const second = JSON.parse((fetchMock.mock.calls[1]?.[1] as RequestInit).body as string);
+    expect(second).not.toHaveProperty('campaign');
   });
 
   it('never sends a visit from the admin page', async () => {

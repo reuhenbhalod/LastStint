@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   type RecentPlayer,
+  campaignPlatform,
   countryName,
   deviceName,
   filterRecent,
@@ -12,6 +13,18 @@ import {
 } from './overview.js';
 
 describe('Overview helpers', () => {
+  it('a campaign code’s platform from its prefix', () => {
+    expect(campaignPlatform('x-daily-34')).toBe('X');
+    expect(campaignPlatform('rd-formulaone-1204')).toBe('Reddit');
+    expect(campaignPlatform('em-missedapex')).toBe('Email');
+    expect(campaignPlatform('dc-server')).toBe('Discord');
+    expect(campaignPlatform('pr-kit')).toBe('Press');
+    expect(campaignPlatform('tt-clip')).toBe('TikTok');
+    expect(campaignPlatform('ig-reel')).toBe('Instagram');
+    expect(campaignPlatform('yt-abc')).toBe('Other');
+    expect(campaignPlatform('')).toBe('Other');
+  });
+
   it('the funnel shares, with a zero step', () => {
     expect(share(2, 3)).toBe('67%');
     expect(share(0, 3)).toBe('0%');

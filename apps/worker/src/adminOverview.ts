@@ -23,6 +23,8 @@ export const RECENT_LIMIT = 200;
 /** Countries and referrers: the top ones, then "other". */
 export const TOP_LIMIT = 12;
 export const TREND_DAYS = 30;
+/** The Campaigns table's length (the codes with the most finishers, then visitors). */
+export const CAMPAIGN_LIMIT = 50;
 
 export interface OverviewWindow {
   days: 1 | 7 | 30;
@@ -72,6 +74,13 @@ export interface AdminOverview {
   countries: Array<{ key: string; visitors: number }>;
   devices: Array<{ key: string; visitors: number }>;
   referrers: Array<{ key: string; visitors: number }>;
+  /**
+   * Visits that came from a marketing link (?c=, events.campaign), the last 30 days, as a cohort
+   * per code like the funnel: visitors with that code, then those of them with a start, then
+   * those with a start and a finish (any mode, in the window). Sorted by finishers, visitors,
+   * code; the top CAMPAIGN_LIMIT.
+   */
+  campaigns: Array<{ code: string; visitors: number; starters: number; finishers: number }>;
   recent: Array<{
     key: string;
     account: boolean;
@@ -282,6 +291,20 @@ export async function adminOverview(db: D1Database, now: number): Promise<AdminO
          ORDER BY ks.last DESC, ks.k`,
       )
       .bind(RECENT_LIMIT),
+    // 13: campaigns, a cohort per code (the funnel's rules, query 3)
+    db
+      .prepare(
+        `WITH ${EVENTS_KEYED},
+         v AS (SELECT DISTINCT campaign AS code, k FROM ev
+               WHERE kind = 'visit' AND campaign IS NOT NULL),
+         s AS (SELECT DISTINCT k FROM ev WHERE kind = 'start'),
+         f AS (SELECT DISTINCT k FROM ev WHERE kind = 'finish')
+         SELECT code, COUNT(*) AS visitors, SUM(k IN s) AS starters,
+                SUM(k IN s AND k IN f) AS finishers
+         FROM v GROUP BY code
+         ORDER BY finishers DESC, visitors DESC, code LIMIT ?2`,
+      )
+      .bind(from[30], CAMPAIGN_LIMIT),
   ]);
   const at = <T>(i: number) => (rows[i]?.results ?? []) as T[];
   const one = <T>(i: number) => at<T>(i)[0];
@@ -439,6 +462,14 @@ export async function adminOverview(db: D1Database, now: number): Promise<AdminO
     countries: topWithOther(at<{ key: string; visitors: number }>(9)),
     devices: at<{ key: string; visitors: number }>(10).sort((a, b) => b.visitors - a.visitors),
     referrers: topWithOther(at<{ key: string; visitors: number }>(11)),
+    campaigns: at<{ code: string; visitors: number; starters: number; finishers: number }>(13).map(
+      (r) => ({
+        code: r.code,
+        visitors: r.visitors,
+        starters: r.starters ?? 0,
+        finishers: r.finishers ?? 0,
+      }),
+    ),
     recent: recentRows.map((r) => ({
       key: r.k,
       account: !!r.account,

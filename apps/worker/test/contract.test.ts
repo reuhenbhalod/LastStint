@@ -120,7 +120,7 @@ const ADMIN_ROUTES: Array<[string, string, unknown?]> = [
 ];
 
 describe('the route table', () => {
-  it('covers all 56 routes: 29 admin, 27 public', () => {
+  it('covers all 57 routes: 29 admin, 28 public', () => {
     expect(ADMIN_ROUTES).toHaveLength(29);
     expect(new Set(ADMIN_ROUTES.map(([m, p]) => `${m} ${p}`)).size).toBe(29);
   });
@@ -1178,6 +1178,36 @@ describe('event route', () => {
     const ip = freshIp();
     for (let i = 0; i < 60; i++) await call('POST', '/api/events', { ip, body: 'x' });
     await expectError(await call('POST', '/api/events', { ip, body: good }), 429, 'rate-limited');
+  });
+});
+
+// ---- internal: the marketing Worker's read (laststint-marketing docs/spec.md §11.4) --------
+
+describe('internal route', () => {
+  it('GET /api/internal/overview: 503 without a key, 401 bad key, 200 without recent', async () => {
+    const key = 'contract-internal-key';
+    await expectError(
+      await callWith({ INTERNAL_READ_KEY: '' }, 'GET', '/api/internal/overview', { token: key }),
+      503,
+      'internal-off',
+    );
+    const on = { INTERNAL_READ_KEY: key };
+    await expectError(await callWith(on, 'GET', '/api/internal/overview'), 401, 'bad-key');
+    await expectError(
+      await callWith(on, 'GET', '/api/internal/overview', { token: 'wrong' }),
+      401,
+      'bad-key',
+    );
+    await expectError(
+      await callWith(on, 'GET', '/api/internal/overview', { token: await admin() }),
+      401,
+      'bad-key',
+    );
+    const ok = await callWith(on, 'GET', '/api/internal/overview', { token: key });
+    expect(ok.status).toBe(200);
+    const body = (await ok.json()) as Record<string, unknown>;
+    expect(body.recent).toBeUndefined();
+    expect(body.campaigns).toEqual([]);
   });
 });
 

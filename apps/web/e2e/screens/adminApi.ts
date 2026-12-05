@@ -405,6 +405,11 @@ export function overviewFixture(): AdminOverview {
       { key: 'instagram.com', visitors: 20 },
       { key: 't.co', visitors: 10 },
     ],
+    campaigns: [
+      { code: 'x-daily-34', visitors: 12, starters: 9, finishers: 6 },
+      { code: 'rd-formulaone-1204', visitors: 8, starters: 4, finishers: 2 },
+      { code: 'em-missedapex', visitors: 3, starters: 0, finishers: 0 },
+    ],
     recent: [
       recent('p1', {
         account: true,

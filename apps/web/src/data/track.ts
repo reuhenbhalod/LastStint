@@ -3,7 +3,9 @@
 // POST /api/events for the admin Overview. Fire-and-forget: it never throws, never blocks a
 // render or a click, and the game behaves the same if it fails. Sent: the random player ID, the
 // event, the mode or landing page, a device class worked out here (the user agent never leaves
-// the browser) and, on a visit, the referring site's domain only.
+// the browser) and, on a visit, the referring site's domain only, plus the short campaign tag of
+// a marketing link (?c=, laststint-marketing docs/spec.md §11.5), which main.tsx then removes
+// from the address bar.
 
 import { apiUrl } from '../api.js';
 import { anonId } from './player.js';
@@ -21,6 +23,43 @@ const VISIT_PAGES = [
   'credits',
 ] as const;
 
+/**
+ * A campaign code (the Worker's CAMPAIGN_RE in apps/worker/src/events.ts, and the marketing repo's
+ * packages/shared/campaign.ts): a platform prefix, then lower-case words joined by single hyphens.
+ */
+export const CAMPAIGN_RE = /^(x|rd|em|dc|pr|tt|ig)-[a-z0-9]+(-[a-z0-9]+)*$/;
+export const CAMPAIGN_MAX = 40;
+
+/** The valid campaign code in a query string ('?c=x-daily-34'), or null. */
+export function campaignFrom(search: string): string | null {
+  try {
+    const c = new URLSearchParams(search).get('c');
+    return c !== null && c.length <= CAMPAIGN_MAX && CAMPAIGN_RE.test(c) ? c : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Take a `c` parameter (valid or not) out of the address bar, keeping the path, the other
+ * parameters and the hash, so a shared or bookmarked page doesn't carry the tag on. Returns
+ * whether it changed anything.
+ */
+export function stripCampaign(
+  loc: { href: string },
+  hist: { state: unknown; replaceState: (data: unknown, unused: string, url?: string) => void },
+): boolean {
+  try {
+    const url = new URL(loc.href);
+    if (!url.searchParams.has('c')) return false;
+    url.searchParams.delete('c');
+    hist.replaceState(hist.state, '', `${url.pathname}${url.search}${url.hash}`);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export interface Ping {
   anonId: string;
   kind: 'visit' | 'start' | 'finish';
@@ -28,6 +67,8 @@ export interface Ping {
   page?: string;
   device: Device;
   ref?: string;
+  /** A visit's campaign code (campaignFrom). */
+  campaign?: string;
 }
 
 /** The device class from the browser's own navigator (iPadOS reports as a Mac with touch). */
@@ -107,12 +148,15 @@ export function trackVisit(page: string): void {
   visited = true;
   try {
     const ref = referrerDomain(document.referrer, location.hostname);
+    // Read now: main.tsx strips it from the address bar right after this call.
+    const campaign = campaignFrom(location.search ?? '');
     send({
       anonId: anonId(),
       kind: 'visit',
       ...((VISIT_PAGES as readonly string[]).includes(page) ? { page } : {}),
       device: device(),
       ...(ref ? { ref } : {}),
+      ...(campaign ? { campaign } : {}),
     });
   } catch {
     // tracking never breaks the game

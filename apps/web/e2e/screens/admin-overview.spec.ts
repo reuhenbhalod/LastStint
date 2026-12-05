@@ -99,6 +99,14 @@ test('the Overview: tracking line, health, players, trend, funnel, modes and whe
   await expect(where.getByText('Direct or unknown')).toBeVisible();
   await expect(where.getByText('instagram.com')).toBeVisible();
 
+  // Campaigns: a cohort per ?c= code, its platform from the prefix, the finish rate of visitors.
+  const campaigns = section(page, 'Campaigns (30 days)');
+  const crow = campaigns.locator('tbody tr');
+  await expect(crow).toHaveCount(3);
+  await expect(crow.nth(0)).toHaveText(/x-daily-34\s*X\s*12\s*9\s*6\s*50%/);
+  await expect(crow.nth(1)).toHaveText(/rd-formulaone-1204\s*Reddit\s*8\s*4\s*2\s*25%/);
+  await expect(crow.nth(2)).toHaveText(/em-missedapex\s*Email\s*3\s*0\s*0\s*0%/);
+
   // Refresh reads the server again.
   await page.getByRole('button', { name: 'Refresh' }).click();
   await expect.poll(() => api.calls('GET', '/api/admin/overview')).toHaveLength(2);
@@ -175,6 +183,7 @@ test('no tracking yet: the line says so, and empty lists say so', async ({ page 
     s.overview.trackingFrom = null;
     s.overview.countries = [];
     s.overview.recent = [];
+    s.overview.campaigns = [];
   });
   await signIn(page);
   await openTab(page, '/admin');
@@ -185,6 +194,11 @@ test('no tracking yet: the line says so, and empty lists say so', async ({ page 
   ).toBeVisible();
   await expect(section(page, 'Recent players').getByText('Nobody yet.')).toBeVisible();
   await expect(page.getByText('No visits yet.')).toBeVisible();
+  await expect(
+    section(page, 'Campaigns (30 days)').getByText(
+      'No campaign links yet. Links with ?c= show here.',
+    ),
+  ).toBeVisible();
 });
 
 test('the overview failing to load says so', async ({ page }) => {
