@@ -37,6 +37,8 @@ export default defineConfig(async () => {
             VERSUS_REVEAL_MS: '10',
             // The Marketing tab's proxy (src/adminMarketing.ts): the secret it forwards.
             MARKETING_PROXY_SECRET: 'test-proxy-secret',
+            // The browser run's own account: the Marketing tab only, as role 'run'.
+            MARKETING_RUN_EMAILS: 'run@example.com',
           },
           // A stand-in for the marketing Worker's Service Binding (wrangler.jsonc keeps the real
           // one commented out): /admin/summary answers a summary; anything else echoes what
@@ -57,6 +59,7 @@ export default defineConfig(async () => {
                   query: url.search,
                   secret: request.headers.get('X-Mkt-Proxy-Secret'),
                   admin: request.headers.get('X-Mkt-Admin'),
+                  role: request.headers.get('X-Mkt-Role'),
                   authorization: request.headers.get('Authorization'),
                   cookie: request.headers.get('Cookie'),
                   contentType: request.headers.get('Content-Type'),

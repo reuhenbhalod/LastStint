@@ -90,6 +90,8 @@ export interface Env {
   MARKETING?: Fetcher;
   /** The shared secret the proxy sends the marketing Worker as X-Mkt-Proxy-Secret (a secret). */
   MARKETING_PROXY_SECRET?: string;
+  /** The marketing browser run's own sign-in accounts (comma-separated): Marketing tab only. */
+  MARKETING_RUN_EMAILS?: string;
 }
 
 /** The survivor races and their seeds (data/pools.json, or the tests' own). */

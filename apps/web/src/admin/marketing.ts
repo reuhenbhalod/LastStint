@@ -78,8 +78,8 @@ export interface QueueItemView {
   sent_at: string | null;
   result_url: string | null;
   error: string | null;
-  /** What will be sent, after the sender's footer and link rules. */
-  preview?: string | null;
+  /** What will be sent, after the sender's footer and link rules (a string; anything else is ignored). */
+  preview?: unknown;
   targetInfo?: TargetInfo | null;
   /** The latest metrics snapshot of a sent item. */
   latest_stats?: Record<string, unknown> | null;
@@ -142,6 +142,41 @@ export interface Contact {
   email: string | null;
   audience?: number | null;
   status: string;
+  fit_score?: number | null;
+  notes?: string | null;
+}
+
+/**
+ * Who is signed in to the Marketing tab (the game's /api/admin/me): an admin is the owner; the
+ * browser run's own account (MARKETING_RUN_EMAILS) is the run, which the marketing Worker keeps
+ * away from approve, settings and the other owner actions, so the tab hides those buttons.
+ */
+export type MarketingRole = 'owner' | 'run';
+
+/** POST /browser/runs (H1.3): the run's ID, or stop with the reason. */
+export interface RunStart {
+  run_id: string;
+  stop: boolean;
+  reason?: string | null;
+  today_pt?: string;
+  weekday?: string;
+  x_own_posts_auto?: boolean;
+}
+
+/** A subreddit in the registry (GET /subreddits). */
+export interface Subreddit {
+  name: string;
+  fit?: string | null;
+  approach?: string | null;
+  cooldown_days?: number | null;
+  rules_summary?: string | null;
+  rules_fetched_at?: string | null;
+  last_post_at?: string | null;
+  last_comment_at?: string | null;
+  removals?: number | null;
+  never: number | boolean;
+  never_reason?: string | null;
+  modmail_first?: number | boolean | null;
 }
 
 /** The editable settings the tab shows (the marketing spec §5 settings). */
@@ -244,6 +279,24 @@ export const getContacts = async () =>
   listOf<Contact>(await marketingCall('/contacts'), 'contacts');
 export const saveContactEmail = (id: string, email: string) =>
   marketingCall<unknown>(`/contacts/${encodeURIComponent(id)}`, { email }, 'PATCH');
+/** A contact's status (the run may only set covered; the Worker refuses the rest to it). */
+export const setContactStatus = (id: string, status: string) =>
+  marketingCall<{ contact: Contact }>(`/contacts/${encodeURIComponent(id)}`, { status }, 'PATCH');
+/** H1.6: create or update (by URL) a creator found by browsing YouTube. */
+export const addContact = (input: Record<string, unknown>) =>
+  marketingCall<{ contact: Contact; created: boolean }>('/contacts', input);
+export const getSubreddits = async () =>
+  listOf<Subreddit>(await marketingCall('/subreddits'), 'subreddits');
+/** Owner only: mark a subreddit never, or allow it again. */
+export const setSubredditNever = (name: string, never: boolean) =>
+  marketingCall<{ ok: boolean }>(`/subreddits/${encodeURIComponent(name)}`, { never }, 'PATCH');
+/** H1.3: start a run (morning, evening or manual); `stop` says the run must not go on. */
+export const startRun = (kind: 'morning' | 'evening' | 'manual') =>
+  marketingCall<RunStart>('/browser/runs', { kind });
+export const endRun = (runId: string, summary: string) =>
+  marketingCall<{ ok: boolean }>(`/browser/runs/${encodeURIComponent(runId)}/end`, {
+    summary: summary.slice(0, 2000),
+  });
 
 // ---- The browser run (Amendment H1.3) ----------------------------------------------------
 
@@ -478,7 +531,12 @@ export const DRAFT_KINDS: Record<string, Record<string, DraftField[]>> = {
       { key: 'contact_id', label: 'Contact ID', type: 'text' },
       { key: 'subject', label: 'Subject', type: 'text' },
       { key: 'body', label: 'Body', type: 'textarea' },
-      { key: 'video_ref', label: 'Video title it mentions (exact)', type: 'text' },
+      {
+        key: 'video_ref',
+        label:
+          'Video title it mentions (exact, from the contact’s recent videos; the Why must name it too)',
+        type: 'text',
+      },
     ],
     email_followup: [
       { key: 'contact_id', label: 'Contact ID', type: 'text' },
@@ -534,7 +592,11 @@ export function draftInput(
     }
   }
   if (!rationale.trim()) problems.push('Why (rationale) is needed');
-  else if (rationale.length > 1000) problems.push('Why is at most 1,000 characters');
+  // The Worker refuses a new email whose rationale doesn't name its video (video_ref).
+  const ref = typeof input.video_ref === 'string' ? input.video_ref : '';
+  if (ref && rationale.trim() && !rationale.toLowerCase().includes(ref.toLowerCase())) {
+    problems.push('Why must name the video title (video_ref) exactly');
+  } else if (rationale.length > 1000) problems.push('Why is at most 1,000 characters');
   input.rationale = rationale.trim();
   const c = campaign.trim();
   if (c) {
@@ -656,7 +718,8 @@ export const fieldLabel = (f: string) =>
 
 /** The draft as text: the preview when the Worker gives one, else the payload's own words. */
 export function draftText(item: Pick<QueueItemView, 'preview' | 'payload'>): string {
-  if (item.preview) return item.preview;
+  // Only a string preview: an older Worker sent the payload object here, which isn't text.
+  if (typeof item.preview === 'string' && item.preview) return item.preview;
   const p = item.payload ?? {};
   if (Array.isArray(p.posts)) return (p.posts as unknown[]).map(String).join('\n\n— — —\n\n');
   return ['subject', 'title', 'text', 'body']
@@ -820,3 +883,86 @@ export function platformsOf(items: Pick<QueueItemView, 'platform'>[]): string[] 
 export function copyText(item: Pick<QueueItemView, 'payload' | 'preview'>): string {
   return draftText(item);
 }
+
+// ---- Contacts (H1.6) and the run ----------------------------------------------------------------
+
+/** The statuses a contact can have (the marketing spec §5 contacts.status). */
+export const CONTACT_STATUSES = [
+  'found',
+  'ready',
+  'queued',
+  'sent',
+  'followed_up',
+  'replied',
+  'covered',
+  'declined',
+  'do_not_contact',
+] as const;
+
+/**
+ * The POST /contacts body from the Add contact form, or the problems to fix first. Recent video
+ * titles are one per line (up to 10), copied exactly; status is ready only with an email and fit
+ * 4-5 (the run's brief), otherwise found.
+ */
+export function contactInput(
+  v: Record<string, string>,
+): { input: Record<string, unknown> } | { problems: string[] } {
+  const problems: string[] = [];
+  const get = (k: string) => (v[k] ?? '').trim();
+  const input: Record<string, unknown> = { platform: get('platform') || 'youtube' };
+  if (!isHttpsUrl(get('url'))) problems.push('Channel URL must be an https:// link');
+  else input.url = get('url');
+  if (!get('name')) problems.push('Name is needed');
+  else input.name = get('name').slice(0, 200);
+  if (get('audience')) {
+    const n = Number(get('audience').replace(/[,\s]/g, ''));
+    if (!Number.isInteger(n) || n < 0) problems.push('Subscribers must be a whole number');
+    else input.audience = n;
+  }
+  if (get('fit_score')) {
+    const n = Number(get('fit_score'));
+    if (!Number.isInteger(n) || n < 1 || n > 5) problems.push('Fit must be 1 to 5');
+    else input.fit_score = n;
+  }
+  for (const k of ['focus', 'hook', 'notes']) if (get(k)) input[k] = get(k);
+  const email = get('email');
+  if (email) {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) problems.push('Email isn’t an address');
+    else input.email = email;
+  }
+  input.contact_route = email ? 'public-page' : 'about-page-manual';
+  const titles = get('recent_videos')
+    .split('\n')
+    .map((t) => t.trim())
+    .filter(Boolean);
+  if (titles.length > 10) problems.push('At most 10 recent video titles');
+  if (titles.length) input.recent_videos = titles.slice(0, 10).map((title) => ({ title }));
+  input.status =
+    email && typeof input.fit_score === 'number' && input.fit_score >= 4 ? 'ready' : 'found';
+  return problems.length ? { problems } : { input };
+}
+
+/** The run started in this tab (its ID for End run), kept across a reload. */
+const RUN_KEY = 'laststint:marketing-run';
+
+export function savedRun(): RunStart | null {
+  try {
+    const raw = sessionStorage.getItem(RUN_KEY);
+    const r = raw ? (JSON.parse(raw) as RunStart) : null;
+    return r && typeof r.run_id === 'string' ? r : null;
+  } catch {
+    return null;
+  }
+}
+
+export function keepRun(run: RunStart | null): void {
+  try {
+    if (run) sessionStorage.setItem(RUN_KEY, JSON.stringify(run));
+    else sessionStorage.removeItem(RUN_KEY);
+  } catch {
+    // storage blocked: the run lives for this page only
+  }
+}
+
+/** Whether a subreddit is marked never (the registry stores 0/1). */
+export const isNever = (s: Pick<Subreddit, 'never'>) => s.never === true || s.never === 1;

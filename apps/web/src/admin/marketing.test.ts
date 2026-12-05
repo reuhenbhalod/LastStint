@@ -10,6 +10,7 @@ import {
   canEdit,
   capText,
   checkList,
+  contactInput,
   draftInput,
   draftText,
   editableFields,
@@ -106,6 +107,8 @@ describe('editing', () => {
     expect(draftText({ payload: { subject: 'S', body: 'B' } })).toBe('S\n\nB');
     expect(draftText({ payload: { posts: ['a', 'b'] } })).toBe('a\n\n— — —\n\nb');
     expect(draftText({ payload: {} })).toBe('');
+    // A preview that isn't a string (an older Worker sent the payload object) is never rendered.
+    expect(draftText({ preview: { text: 'obj' }, payload: { text: 'T' } })).toBe('T');
   });
 });
 
@@ -386,8 +389,20 @@ describe('the browser run (Amendment H1)', () => {
       ),
     ).toEqual({ problems: ['Own-content ratio (0 to 1, needed with a link) must be from 0 to 1'] });
     expect(draftInput('email_new', { contact_id: 'c1', subject: 's', body: 'b' }, 'w', '')).toEqual(
-      { problems: ['Video title it mentions (exact) is needed'] },
+      {
+        problems: [
+          'Video title it mentions (exact, from the contact’s recent videos; the Why must name it too) is needed',
+        ],
+      },
     );
+    // The Worker refuses a new email whose Why doesn't name its video.
+    const email = { contact_id: 'c1', subject: 's', body: 'b', video_ref: 'Monaco 1988' };
+    expect(draftInput('email_new', email, 'They cover strategy', '')).toEqual({
+      problems: ['Why must name the video title (video_ref) exactly'],
+    });
+    expect(draftInput('email_new', email, 'Their Monaco 1988 video fits', '')).toMatchObject({
+      input: { video_ref: 'Monaco 1988' },
+    });
     expect(
       draftInput('reddit_modmail', { sub: 'formula1', subject: 's', body: 'b' }, 'w', ''),
     ).toEqual({
@@ -435,5 +450,41 @@ describe('reddit removal checks (H1.6)', () => {
       ['a', true, 'webgames'],
       ['b', false, 'formulaone'],
     ]);
+  });
+});
+
+describe('add contact (H1.6)', () => {
+  it('needs an https URL and a name; ready only with an email and fit 4-5', () => {
+    expect(contactInput({ url: 'http://x', name: '' })).toEqual({
+      problems: ['Channel URL must be an https:// link', 'Name is needed'],
+    });
+    expect(
+      contactInput({
+        url: 'https://www.youtube.com/@a',
+        name: 'A',
+        audience: '12,000',
+        fit_score: '4',
+        email: 'a@b.test',
+        recent_videos: 'One\n\n Two ',
+      }),
+    ).toEqual({
+      input: {
+        platform: 'youtube',
+        url: 'https://www.youtube.com/@a',
+        name: 'A',
+        audience: 12000,
+        fit_score: 4,
+        email: 'a@b.test',
+        contact_route: 'public-page',
+        recent_videos: [{ title: 'One' }, { title: 'Two' }],
+        status: 'ready',
+      },
+    });
+    expect(
+      contactInput({ url: 'https://www.youtube.com/@a', name: 'A', fit_score: '5' }),
+    ).toMatchObject({ input: { status: 'found', contact_route: 'about-page-manual' } });
+    expect(
+      contactInput({ url: 'https://www.youtube.com/@a', name: 'A', fit_score: '9', email: 'x' }),
+    ).toEqual({ problems: ['Fit must be 1 to 5', 'Email isn’t an address'] });
   });
 });

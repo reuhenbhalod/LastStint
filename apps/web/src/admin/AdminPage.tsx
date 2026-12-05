@@ -10,6 +10,8 @@
 //     kill switch, caps and budget, through the marketing Worker; laststint-marketing spec §11.8).
 //   Support: Tickets and Log.
 // Each is its own *Page.tsx, built from the shared layout in kit.tsx.
+// The marketing browser run signs in with its own account (the Worker's MARKETING_RUN_EMAILS;
+// /api/admin/me says role 'run'): it sees only the Marketing tab, without the owner's buttons.
 
 import { useEffect, useRef, useState } from 'react';
 import { AUTH0_ENABLED, completeLogin, idToken, login } from '../account/auth0.js';
@@ -112,7 +114,7 @@ export function AdminPage() {
       alive = false;
     };
   }, [token]);
-  const [me, setMe] = useState<{ email: string } | null>(null);
+  const [me, setMe] = useState<{ email: string; role?: 'owner' | 'run' } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const local = import.meta.env.DEV;
 
@@ -120,7 +122,7 @@ export function AdminPage() {
   useEffect(() => {
     if (!token) return;
     setError(null);
-    adminCall<{ email: string }>('/api/admin/me').then(
+    adminCall<{ email: string; role?: 'owner' | 'run' }>('/api/admin/me').then(
       (r) => setMe(r),
       (e) => {
         if (e instanceof ApiError && e.status === 401) {
@@ -133,6 +135,10 @@ export function AdminPage() {
   }, [token]);
 
   const signedIn = !!token && !!me;
+  // The browser run's account: the Marketing tab only.
+  const runOnly = me?.role === 'run';
+  const tabs = runOnly ? TABS.filter((t) => t.id === 'marketing') : TABS;
+  const groups = GROUPS.filter((g) => tabs.some((t) => t.group === g));
   // Keep the open tab in view in the tab bar (it scrolls sideways when the tabs don't fit).
   const showNav = signedIn || local;
   const nav = useRef<HTMLElement>(null);
@@ -192,7 +198,7 @@ export function AdminPage() {
             aria-label="Admin"
             className="mx-auto flex max-w-6xl flex-col gap-1 px-4 pb-1 sm:flex-row sm:items-center sm:gap-0 sm:overflow-x-auto sm:px-6 sm:pb-0"
           >
-            {GROUPS.map((g, i) => (
+            {groups.map((g, i) => (
               <div
                 key={g}
                 // A labelled group of links, not form fields, so no <fieldset>.
@@ -208,20 +214,22 @@ export function AdminPage() {
                   {g}
                 </span>
                 <div className="flex flex-wrap gap-x-0.5 sm:flex-nowrap">
-                  {TABS.filter((t) => t.group === g).map((t) => (
-                    <a
-                      key={t.id}
-                      href={t.href}
-                      aria-current={tab === t.id ? 'page' : undefined}
-                      className={`-mb-px shrink-0 border-b-2 px-2.5 py-2 text-[13px] font-semibold ${
-                        tab === t.id
-                          ? 'border-[var(--you)] text-[var(--ink)]'
-                          : 'border-transparent text-[var(--muted)] hover:text-[var(--ink)]'
-                      }`}
-                    >
-                      {t.label}
-                    </a>
-                  ))}
+                  {tabs
+                    .filter((t) => t.group === g)
+                    .map((t) => (
+                      <a
+                        key={t.id}
+                        href={t.href}
+                        aria-current={tab === t.id || runOnly ? 'page' : undefined}
+                        className={`-mb-px shrink-0 border-b-2 px-2.5 py-2 text-[13px] font-semibold ${
+                          tab === t.id || runOnly
+                            ? 'border-[var(--you)] text-[var(--ink)]'
+                            : 'border-transparent text-[var(--muted)] hover:text-[var(--ink)]'
+                        }`}
+                      >
+                        {t.label}
+                      </a>
+                    ))}
                 </div>
               </div>
             ))}
@@ -266,17 +274,20 @@ export function AdminPage() {
         {tab !== 'schedule' && token && !me && !error && (
           <p className="m-0 text-[14px] text-[var(--muted)]">Checking your sign-in…</p>
         )}
-        {signedIn && tab === 'overview' && <OverviewPage />}
-        {signedIn && tab === 'today' && <TodayPage />}
-        {signedIn && tab === 'eras' && <ErasAdminPage />}
-        {signedIn && tab === 'runs' && <RunsPage />}
-        {signedIn && tab === 'players' && <PlayersPage />}
-        {signedIn && tab === 'versus' && <VersusAdminPage />}
-        {signedIn && tab === 'stats' && <StatsPage />}
-        {signedIn && tab === 'tickets' && <TicketsPage />}
-        {signedIn && tab === 'marketing' && <MarketingPage />}
-        {signedIn && tab === 'log' && <LogPage />}
-        {tab === 'schedule' && (signedIn || local) && <SchedulePage signedIn={signedIn} />}
+        {runOnly && <MarketingPage access="run" />}
+        {signedIn && !runOnly && tab === 'overview' && <OverviewPage />}
+        {signedIn && !runOnly && tab === 'today' && <TodayPage />}
+        {signedIn && !runOnly && tab === 'eras' && <ErasAdminPage />}
+        {signedIn && !runOnly && tab === 'runs' && <RunsPage />}
+        {signedIn && !runOnly && tab === 'players' && <PlayersPage />}
+        {signedIn && !runOnly && tab === 'versus' && <VersusAdminPage />}
+        {signedIn && !runOnly && tab === 'stats' && <StatsPage />}
+        {signedIn && !runOnly && tab === 'tickets' && <TicketsPage />}
+        {signedIn && !runOnly && tab === 'marketing' && <MarketingPage />}
+        {signedIn && !runOnly && tab === 'log' && <LogPage />}
+        {tab === 'schedule' && !runOnly && (signedIn || local) && (
+          <SchedulePage signedIn={signedIn} />
+        )}
       </main>
     </div>
   );

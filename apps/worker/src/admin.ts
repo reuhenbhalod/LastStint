@@ -2,7 +2,8 @@
 // listed in ADMIN_EMAILS (wrangler.jsonc vars, comma-separated). Every request carries the
 // Google ID token as a Bearer token; the email must be on the list and verified by Google.
 //
-//   GET  /api/admin/me                 who you are (and that you're an admin)
+//   GET  /api/admin/me                 who you are: an admin (role owner), or the marketing
+//                                      browser run's account (role run, MARKETING_RUN_EMAILS)
 //   GET  /api/admin/races              the playable races (with decision moments) and hashes
 //   GET  /api/admin/schedule           the scheduled days around today, with run counts and
 //                                      whether each still pins the race file's current hash
@@ -45,18 +46,57 @@ export function adminEmails(env: Env): string[] {
     .filter(Boolean);
 }
 
-/** The signed-in admin, or an ApiError (401 no or bad token, 403 not an admin). */
-export async function requireAdmin(c: Ctx): Promise<{ email: string; sub: string }> {
+/**
+ * The marketing browser run's own sign-in accounts (MARKETING_RUN_EMAILS, comma-separated). Such
+ * an account reaches only /api/admin/marketing/* (as role 'run', which the marketing Worker
+ * keeps away from approve, settings and the other owner actions), never the rest of the admin
+ * API, even if it is also on ADMIN_EMAILS.
+ */
+export function marketingRunEmails(env: Env): string[] {
+  return (env.MARKETING_RUN_EMAILS ?? '')
+    .split(',')
+    .map((e) => e.trim().toLowerCase())
+    .filter(Boolean);
+}
+
+/** The verified Google/Auth0 sign-in of the request (401 none or bad, 503 auth off). */
+async function signedInUser(c: Ctx): Promise<{ email: string; sub: string; verified: boolean }> {
   if (!authConfigured(c.env)) throw new ApiError(503, 'auth-off', 'sign-in is not set up');
   const token = /^Bearer (.+)$/.exec(c.req.header('Authorization') ?? '')?.[1];
   if (!token || token.length > 8192) throw new ApiError(401, 'sign-in-required');
   const who = await verifyCredential(c.env, token, Date.now());
   if (!who) throw new ApiError(401, 'bad-credential');
-  const email = who.email.toLowerCase();
-  if (!who.emailVerified || !adminEmails(c.env).includes(email)) {
+  return { email: who.email.toLowerCase(), sub: who.sub, verified: who.emailVerified };
+}
+
+/** The signed-in admin, or an ApiError (401 no or bad token, 403 not an admin). */
+export async function requireAdmin(c: Ctx): Promise<{ email: string; sub: string }> {
+  const who = await signedInUser(c);
+  if (
+    !who.verified ||
+    !adminEmails(c.env).includes(who.email) ||
+    marketingRunEmails(c.env).includes(who.email)
+  ) {
     throw new ApiError(403, 'not-admin', `${who.email || 'this account'} is not an admin`);
   }
-  return { email, sub: who.sub };
+  return { email: who.email, sub: who.sub };
+}
+
+/**
+ * Who may use the Marketing tab: an admin (role 'owner') or the browser run's own account (role
+ * 'run'); a run account is never the owner. 403 not-admin for anyone else.
+ */
+export async function requireMarketingUser(
+  c: Ctx,
+): Promise<{ email: string; sub: string; role: 'owner' | 'run' }> {
+  const who = await signedInUser(c);
+  if (who.verified && marketingRunEmails(c.env).includes(who.email)) {
+    return { email: who.email, sub: who.sub, role: 'run' };
+  }
+  if (who.verified && adminEmails(c.env).includes(who.email)) {
+    return { email: who.email, sub: who.sub, role: 'owner' };
+  }
+  throw new ApiError(403, 'not-admin', `${who.email || 'this account'} is not an admin`);
 }
 
 /** Races that can be played as a daily: the daily pool's (data/pools.json), with moments. */
@@ -233,7 +273,12 @@ export function registerAdmin(app: import('hono').Hono<{ Bindings: Env }>) {
   const body = async (c: Ctx) =>
     ((await c.req.json().catch(() => null)) ?? {}) as Record<string, unknown>;
 
-  app.get('/api/admin/me', async (c) => c.json({ admin: true, ...(await requireAdmin(c)) }));
+  // The browser run's account (MARKETING_RUN_EMAILS) is told so: the page then shows it only the
+  // Marketing tab.
+  app.get('/api/admin/me', async (c) => {
+    const who = await requireMarketingUser(c);
+    return c.json({ admin: who.role === 'owner', ...who });
+  });
 
   app.get('/api/admin/races', async (c) => {
     await requireAdmin(c);

@@ -586,3 +586,108 @@ test('every link out opens in a new tab; every cap can be lowered', async ({ pag
   await settings.getByLabel('Lower Reddit posts').fill('9');
   await expect(settings.getByLabel('Lower Reddit posts')).toHaveValue('1');
 });
+
+test('a preview that isn’t text (an older Worker’s payload object) shows the draft, no crash', async ({
+  page,
+}) => {
+  await fakeAdmin(page);
+  await signIn(page);
+  await open(page);
+  await expect(card(page, 'Reddit post to r/formulaone')).toContainText('I made a strategy game');
+});
+
+test('the run: start (run ID), end with its summary; a stop answer says why', async ({ page }) => {
+  const api = await fakeAdmin(page);
+  await signIn(page);
+  await open(page);
+  const run = section(page, 'Run');
+  await run.getByLabel('Run kind').selectOption('evening');
+  await run.getByRole('button', { name: 'Start run' }).click();
+  await expect(run.getByRole('status').first()).toBeVisible();
+  await expect(run.getByLabel('Run', { exact: true })).toContainText('Run run-1 is on');
+  expect(api.last('POST', '/api/admin/marketing/browser/runs')).toEqual({ kind: 'evening' });
+  await run.getByLabel('Summary (up to 2,000 characters)').fill('Posted 1, queued 3.');
+  await run.getByRole('button', { name: 'End run' }).click();
+  await expect(run.getByText('Run ended.')).toBeVisible();
+  expect(api.state.marketing.runs?.[0]?.summary).toBe('Posted 1, queued 3.');
+
+  api.state.marketing.runStop = 'morning already ran today';
+  await run.getByRole('button', { name: 'Start run' }).click();
+  await expect(run.getByText('Stop: morning already ran today.')).toBeVisible();
+  await expect(run.getByRole('button', { name: 'End run' })).toHaveCount(0);
+});
+
+test('add contact: problems first, then saved; the contacts list shows IDs and Covered', async ({
+  page,
+}) => {
+  const api = await fakeAdmin(page);
+  await signIn(page);
+  await open(page);
+  const add = section(page, 'Add contact');
+  await add.getByRole('button', { name: 'Add contact' }).click();
+  await expect(
+    add.getByText(/Channel URL must be an https:\/\/ link; Name is needed/),
+  ).toBeVisible();
+  await add.getByLabel('Channel URL (https://…)').fill('https://www.youtube.com/@stratnerd');
+  await add.getByLabel('Name (a seeded creator: the exact same name)').fill('Strat Nerd');
+  await add.getByLabel('Fit 1-5 (5: makes F1 strategy content regularly)').fill('5');
+  await add.getByLabel(/^Email, only if printed/).fill('hi@stratnerd.test');
+  await add
+    .getByLabel('Recent video titles, exactly, one per line')
+    .fill('Why Ferrari lost Monaco\nThe undercut explained');
+  await add.getByRole('button', { name: 'Add contact' }).click();
+  await expect(add.getByText(/^Added Strat Nerd/)).toBeVisible();
+  expect(api.state.marketing.added?.[0]).toMatchObject({
+    url: 'https://www.youtube.com/@stratnerd',
+    name: 'Strat Nerd',
+    fit_score: 5,
+    email: 'hi@stratnerd.test',
+    contact_route: 'public-page',
+    status: 'ready',
+    recent_videos: [{ title: 'Why Ferrari lost Monaco' }, { title: 'The undercut explained' }],
+  });
+
+  const contacts = section(page, 'Contacts');
+  const bo = contacts.getByRole('group', { name: 'Contact Bo Laps' });
+  await expect(bo).toContainText('ID c1');
+  await bo.getByRole('button', { name: 'Covered' }).click();
+  await expect(bo).toContainText('covered');
+  expect(api.last('PATCH', '/api/admin/marketing/contacts/c1')).toEqual({ status: 'covered' });
+});
+
+test('subreddits: the registry, never and modmail-first; the owner toggles never', async ({
+  page,
+}) => {
+  const api = await fakeAdmin(page);
+  await signIn(page);
+  await open(page);
+  const subs = section(page, 'Subreddits');
+  await expect(subs.getByText('Never (two removals)')).toBeVisible();
+  await expect(subs.getByText('Modmail first')).toBeVisible();
+  const asked = nextDialog(page, true);
+  await subs.getByRole('button', { name: 'Allow r/f1game' }).click();
+  expect(await asked).toContain('Allow r/f1game again?');
+  await expect(subs.getByRole('button', { name: 'Never r/f1game' })).toBeVisible();
+  expect(api.last('PATCH', '/api/admin/marketing/subreddits/f1game')).toEqual({ never: false });
+});
+
+test('the run’s own account: only the Marketing tab, no owner buttons', async ({ page }) => {
+  await fakeAdmin(page, (s) => {
+    s.role = 'run';
+  });
+  await signIn(page);
+  await openTab(page, '/admin');
+  const nav = page.getByRole('navigation', { name: 'Admin' });
+  await expect(nav.getByRole('link')).toHaveCount(1);
+  await expect(nav.getByRole('link', { name: 'Marketing' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Marketing', level: 1 })).toBeVisible();
+  const x = card(page, 'X post to @LastStint');
+  await expect(x).toBeVisible();
+  await expect(x.getByRole('button', { name: 'Approve' })).toHaveCount(0);
+  await expect(x.getByRole('button', { name: 'Skip' })).toBeVisible();
+  await expect(section(page, 'Settings')).toHaveCount(0);
+  await expect(
+    section(page, 'Subreddits').getByRole('button', { name: /^(Allow|Never) r\// }),
+  ).toHaveCount(0);
+  await expect(section(page, 'Run').getByRole('button', { name: 'Start run' })).toBeVisible();
+});

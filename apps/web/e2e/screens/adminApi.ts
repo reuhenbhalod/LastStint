@@ -19,6 +19,7 @@ import type {
   MarketingSettings,
   MarketingSummary,
   QueueItemView,
+  Subreddit,
 } from '../../src/admin/marketing.js';
 import type { AdminOverview, Mode, RecentPlayer } from '../../src/admin/overview.js';
 import type { AdminPlayer } from '../../src/admin/players.js';
@@ -449,6 +450,8 @@ export function overviewFixture(): AdminOverview {
 
 export interface State {
   email: string;
+  /** /api/admin/me's role: 'run' is the marketing browser run's own account (Marketing only). */
+  role?: 'owner' | 'run';
   announcement: Announcement | null;
   today: AdminToday;
   schedule: { today: string; days: TodayDay[] };
@@ -484,6 +487,14 @@ export interface MarketingState {
   checksDue?: string[];
   /** Bodies sent to POST /browser/items/:id/check, with the item ID. */
   checked?: Array<{ id: string; removed: boolean }>;
+  /** The subreddit registry (GET /subreddits). */
+  subreddits?: Subreddit[];
+  /** Runs started (POST /browser/runs) and ended (with their summary). */
+  runs?: Array<{ run_id: string; kind: string; summary?: string }>;
+  /** POST /browser/runs answers stop with this reason (kill switch, already ran). */
+  runStop?: string;
+  /** Bodies sent to POST /contacts. */
+  added?: Array<Record<string, unknown>>;
 }
 
 export function queueItem(id: string, over: Partial<QueueItemView> = {}): QueueItemView {
@@ -574,6 +585,9 @@ export function marketingFixture(): MarketingState {
           title: 'I made a strategy game',
           body: 'Hi all.',
         },
+        // An older Worker sent the payload object as the preview; the card shows the payload's
+        // text instead of crashing.
+        preview: { sub: 'formulaone', title: 'I made a strategy game', body: 'Hi all.' },
         rationale: 'Self-promotion Saturday thread allowed.',
         risk_note: 'Mods remove low-effort posts.',
         checks: { rules: { pass: true, detail: 'checked 10 min ago' }, cooldown: false },
@@ -678,6 +692,33 @@ export function marketingFixture(): MarketingState {
       monthly_budget_usd: 50,
       caps: { x_own: 4, x_dm_first: 5, reddit_post: 1 },
     },
+    subreddits: [
+      {
+        name: 'formulaone',
+        cooldown_days: 14,
+        last_post_at: null,
+        removals: 0,
+        never: 0,
+        modmail_first: 0,
+        rules_summary: 'Self-promotion on Saturdays only.',
+      },
+      {
+        name: 'formula1',
+        cooldown_days: 30,
+        removals: 0,
+        never: 0,
+        modmail_first: 1,
+        rules_summary: 'Ask the mods first.',
+      },
+      {
+        name: 'f1game',
+        cooldown_days: 14,
+        removals: 2,
+        never: 1,
+        never_reason: 'two removals',
+        modmail_first: 0,
+      },
+    ],
     contacts: [
       {
         id: 'c1',
@@ -1125,7 +1166,9 @@ function answer(
 ): unknown {
   const get = method === 'GET';
   if (path === '/api/announcement' && get) return { announcement: s.announcement };
-  if (path === '/api/admin/me' && get) return { email: s.email };
+  if (path === '/api/admin/me' && get) {
+    return { email: s.email, admin: s.role !== 'run', role: s.role ?? 'owner' };
+  }
   if (path === '/api/admin/today' && get) return s.today;
 
   if (path === '/api/admin/announcement' && method === 'POST') {
@@ -1420,14 +1463,65 @@ function marketing(
   if (ct && method === 'PATCH') {
     const c = m.contacts.find((x) => x.id === ct[1]);
     if (!c) throw new Refused(404, 'not-found');
-    c.email = String(b.email);
+    if (b.status !== undefined) {
+      if (s.role === 'run' && b.status !== 'covered')
+        throw new Refused(403, 'owner-only', 'only the owner can change a contact’s status');
+      c.status = String(b.status);
+    }
+    if (b.email !== undefined) c.email = String(b.email);
     return logged({ contact: c });
+  }
+  if (rest === '/contacts' && method === 'POST') {
+    m.added = [...(m.added ?? []), b];
+    const old = m.contacts.find((x) => x.url === b.url || x.name === b.name);
+    const contact: Contact = {
+      id: old?.id ?? `c-new-${m.contacts.length}`,
+      name: String(b.name),
+      platform: String(b.platform ?? 'youtube'),
+      url: String(b.url),
+      contact_route: String(b.contact_route ?? 'about-page-manual'),
+      email: typeof b.email === 'string' ? b.email : null,
+      status: String(b.status ?? 'found'),
+    };
+    if (old) Object.assign(old, contact);
+    else m.contacts.push(contact);
+    return logged({ contact, created: !old });
+  }
+  if (rest === '/subreddits' && get) return { subreddits: m.subreddits ?? [] };
+  const sr = /^\/subreddits\/([^/]+)$/.exec(rest);
+  if (sr && method === 'PATCH') {
+    if (s.role === 'run') throw new Refused(403, 'owner-only', 'only the owner can');
+    const sub = (m.subreddits ?? []).find((x) => x.name === sr[1]);
+    if (!sub) throw new Refused(404, 'not-found');
+    if (typeof b.never === 'boolean') {
+      sub.never = b.never ? 1 : 0;
+      sub.never_reason = b.never ? 'owner: never' : null;
+    }
+    return logged({ ok: true });
+  }
+  if (rest === '/browser/runs' && method === 'POST') {
+    if (m.runStop || m.summary.killSwitch) {
+      return logged({ run_id: 'run-stop', stop: true, reason: m.runStop ?? 'kill switch on' });
+    }
+    const run_id = `run-${(m.runs ?? []).length + 1}`;
+    m.runs = [...(m.runs ?? []), { run_id, kind: String(b.kind) }];
+    return logged({ run_id, stop: false, today_pt: m.summary.today_pt, x_own_posts_auto: false });
+  }
+  const re = /^\/browser\/runs\/([^/]+)\/end$/.exec(rest);
+  if (re && method === 'POST') {
+    const r = (m.runs ?? []).find((x) => x.run_id === re[1]);
+    if (!r) throw new Refused(404, 'not-found');
+    r.summary = String(b.summary);
+    return logged({ ok: true });
   }
   const qi = /^\/queue\/([^/]+)\/(approve|skip|never|mark-sent)$/.exec(rest);
   if (qi && method === 'POST') {
     const item = m.items.find((x) => x.id === qi[1]);
     if (!item) throw new Refused(404, 'not-found');
     const now = new Date(NOW).toISOString();
+    if (qi[2] !== 'skip' && qi[2] !== 'never' && s.role === 'run') {
+      throw new Refused(403, 'owner-only', 'only the owner can; the browser run cannot');
+    }
     if (qi[2] === 'approve') {
       const payload = b.payload as Record<string, string> | undefined;
       if (payload && Object.values(payload).some((v) => /bad-link/.test(v))) {

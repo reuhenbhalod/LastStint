@@ -200,6 +200,7 @@ describe('admin auth, every admin route', () => {
       admin: true,
       email: 'other@example.com',
       sub: 'google-admin',
+      role: 'owner',
     });
   });
 });

@@ -1,7 +1,11 @@
 // The admin page's Marketing tab (/admin/marketing, laststint-marketing docs/spec.md §11.8): the
 // approval queue of what the marketing agent drafted (approve, edit then approve, skip, never
 // this target), the kill switch, today's caps and the budget, the items you send by hand, what
-// was sent this week, the settings and the creators waiting for an email. Everything goes
+// was sent this week, the settings and the creators waiting for an email; and for the Chrome
+// run (Amendment H1): Start run / End run, the ready list, New draft, Add contact, the contacts
+// list (Covered), the subreddit registry and the Reddit removal checks. Signed in as the run's
+// own account (role run), the owner's buttons (approve, edit, mark sent, settings, kill switch
+// off, subreddit never) are hidden, and the marketing Worker refuses them anyway. Everything goes
 // through /api/admin/marketing/* (marketing.ts) to the marketing Worker, which does the sending
 // and re-checks every rule; this page only asks it. Until that Worker is connected the proxy
 // answers 503 marketing-off and the page says so.
@@ -12,14 +16,19 @@ import { ErrorLine, NoteLine } from './Notice.js';
 import { DataTable, Empty, Loading, PAGE, PageHeader, Section, StatGrid, Tile } from './kit.js';
 import {
   type BrowserItem,
+  CONTACT_STATUSES,
   type Claim,
   type Contact,
   DRAFT_KINDS,
+  type MarketingRole,
   type MarketingSettings,
   type MarketingSummary,
   PLATFORM_NAMES,
   type QueueItemView,
   type RedditCheck,
+  type RunStart,
+  type Subreddit,
+  addContact,
   approveItem,
   browserState,
   bucketLabel,
@@ -28,11 +37,13 @@ import {
   capText,
   checkList,
   claimItem,
+  contactInput,
   copyText,
   createDraft,
   draftInput,
   draftText,
   editableFields,
+  endRun,
   expiresLabel,
   fieldLabel,
   getChecks,
@@ -40,9 +51,12 @@ import {
   getContacts,
   getQueue,
   getSettings,
+  getSubreddits,
   getSummary,
   isHttpsUrl,
+  isNever,
   keepClaim,
+  keepRun,
   kindLabel,
   leaseText,
   markFailed,
@@ -62,9 +76,13 @@ import {
   saveContactEmail,
   saveSettings,
   savedClaims,
+  savedRun,
+  setContactStatus,
   setKill,
+  setSubredditNever,
   settingsPatch,
   skipItem,
+  startRun,
   statsText,
   taskFields,
   usd,
@@ -167,7 +185,7 @@ function TargetInfoBlock({ item }: { item: QueueItemView }) {
   );
 }
 
-function QueueCard({ item, now }: { item: QueueItemView; now: number }) {
+function QueueCard({ item, now, owner }: { item: QueueItemView; now: number; owner: boolean }) {
   const [editing, setEditing] = useState(false);
   const fields = editableFields(item.kind);
   const [values, setValues] = useState<Record<string, string>>(() =>
@@ -286,15 +304,17 @@ function QueueCard({ item, now }: { item: QueueItemView; now: number }) {
             </>
           ) : (
             <>
-              <button
-                type="button"
-                className={primary}
-                disabled={busy}
-                onClick={() => act(() => approveItem(item.id))}
-              >
-                Approve
-              </button>
-              {canEdit(item.kind) && (
+              {owner && (
+                <button
+                  type="button"
+                  className={primary}
+                  disabled={busy}
+                  onClick={() => act(() => approveItem(item.id))}
+                >
+                  Approve
+                </button>
+              )}
+              {owner && canEdit(item.kind) && (
                 <button
                   type="button"
                   className={btn}
@@ -344,7 +364,8 @@ function Queue({
   items,
   now,
   reload,
-}: { items: QueueItemView[]; now: number; reload: () => void }) {
+  owner,
+}: { items: QueueItemView[]; now: number; reload: () => void; owner: boolean }) {
   const [platform, setPlatform] = useState('all');
   const platforms = platformsOf(items);
   const shown = [...items]
@@ -380,7 +401,7 @@ function Queue({
       ) : (
         <div className="flex flex-col gap-3">
           {shown.map((i) => (
-            <QueueCard key={i.id} item={i} now={now} />
+            <QueueCard key={i.id} item={i} now={now} owner={owner} />
           ))}
         </div>
       )}
@@ -388,7 +409,7 @@ function Queue({
   );
 }
 
-function NeedsYouCard({ item }: { item: QueueItemView }) {
+function NeedsYouCard({ item, owner }: { item: QueueItemView; owner: boolean }) {
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -434,6 +455,7 @@ function NeedsYouCard({ item }: { item: QueueItemView }) {
           type="button"
           className={primary}
           disabled={busy}
+          hidden={!owner}
           onClick={async () => {
             const url = window.prompt('Paste the link to what you sent (https://…)')?.trim();
             if (!url) return;
@@ -776,15 +798,11 @@ function BrowserCard({
             <CopyField key={f.key} label={f.label} value={f.value} />
           ))}
           {(claim.task.media ?? []).length > 0 && (
-            <p className="m-0 text-[13px]">
-              Attach:{' '}
-              {(claim.task.media ?? []).map((m, i) => (
-                <span key={m.key}>
-                  {i > 0 && ', '}
-                  <Out href={m.url}>image {m.key}</Out>
-                </span>
-              ))}
-            </p>
+            // Fetched with the sign-in token (the task's relative URL alone isn't signed in).
+            <div className="flex flex-col gap-1 text-[13px]">
+              <span>Attach (save the image, then add it to the post):</span>
+              <Media keys={(claim.task.media ?? []).map((m) => m.key)} />
+            </div>
           )}
           {claim.task.notes.length > 0 && (
             <ul className="m-0 pl-5 text-[13px]" aria-label="Notes">
@@ -1262,7 +1280,328 @@ function RedditChecks({
   );
 }
 
-export function MarketingPage() {
+/**
+ * Start run / End run (H1.3): the Chrome run starts here (morning, evening or manual) and gets
+ * its run_id, or stop with the reason (kill switch on, or that run already ran today); it ends
+ * the run with its summary. The started run is kept for this tab across a reload.
+ */
+function RunControls({ onChange }: { onChange: () => void }) {
+  const [run, setRun] = useState<RunStart | null>(savedRun);
+  const [kind, setKind] = useState<'morning' | 'evening' | 'manual'>('morning');
+  const [summary, setSummary] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+  const go = async (f: () => Promise<void>) => {
+    setBusy(true);
+    setError(null);
+    setNote(null);
+    try {
+      await f();
+    } catch (e) {
+      setError(failText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="flex flex-col gap-3">
+      {run && !run.stop ? (
+        <form
+          aria-label="End run"
+          className="flex flex-col gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            go(async () => {
+              await endRun(run.run_id, summary.trim() || 'no summary');
+              keepRun(null);
+              setRun(null);
+              setSummary('');
+              setNote('Run ended.');
+              onChange();
+            });
+          }}
+        >
+          <output aria-label="Run" className="text-[14px] font-semibold">
+            Run {run.run_id} is on{run.today_pt ? ` (PT day ${run.today_pt})` : ''}.
+          </output>
+          <label className="flex flex-col gap-1 text-[13px]">
+            Summary (up to 2,000 characters)
+            <textarea
+              className={field}
+              rows={4}
+              maxLength={2000}
+              value={summary}
+              onChange={(e) => setSummary(e.target.value)}
+            />
+          </label>
+          <div>
+            <button type="submit" className={primary} disabled={busy}>
+              End run
+            </button>
+          </div>
+        </form>
+      ) : (
+        <div className="flex flex-wrap items-end gap-2">
+          <label className="flex flex-col gap-1 text-[13px]">
+            Run kind
+            <select
+              className={field}
+              value={kind}
+              onChange={(e) => setKind(e.target.value as typeof kind)}
+            >
+              <option value="morning">Morning</option>
+              <option value="evening">Evening</option>
+              <option value="manual">Manual</option>
+            </select>
+          </label>
+          <button
+            type="button"
+            className={primary}
+            disabled={busy}
+            onClick={() =>
+              go(async () => {
+                const r = await startRun(kind);
+                setRun(r);
+                if (r.stop) {
+                  keepRun(null);
+                  setNote(`Stop: ${r.reason || 'the run must not go on'}.`);
+                } else {
+                  keepRun(r);
+                  setNote(`Run ${r.run_id} started.`);
+                }
+                onChange();
+              })
+            }
+          >
+            Start run
+          </button>
+        </div>
+      )}
+      <ErrorLine text={error} />
+      <NoteLine text={note} />
+    </div>
+  );
+}
+
+const CONTACT_FIELDS: Array<{ key: string; label: string; area?: boolean }> = [
+  { key: 'url', label: 'Channel URL (https://…)' },
+  { key: 'name', label: 'Name (a seeded creator: the exact same name)' },
+  { key: 'audience', label: 'Subscribers (optional)' },
+  { key: 'fit_score', label: 'Fit 1-5 (5: makes F1 strategy content regularly)' },
+  { key: 'focus', label: 'Focus (one line, optional)' },
+  { key: 'hook', label: 'Hook: what you’d reference (optional)' },
+  { key: 'email', label: 'Email, only if printed on the About page or their site (optional)' },
+  { key: 'recent_videos', label: 'Recent video titles, exactly, one per line', area: true },
+  { key: 'notes', label: 'Notes (optional)', area: true },
+];
+
+/** Add contact (H1.6 POST /contacts): a creator found by browsing YouTube, upserted by URL. */
+function AddContact({ onSaved }: { onSaved: () => void }) {
+  const [values, setValues] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+  return (
+    <form
+      aria-label="Add contact"
+      className="flex flex-col gap-3"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        setError(null);
+        setNote(null);
+        const r = contactInput(values);
+        if ('problems' in r) {
+          setError(r.problems.join('; '));
+          return;
+        }
+        setBusy(true);
+        try {
+          const made = await addContact(r.input);
+          setNote(
+            `${made.created ? 'Added' : 'Updated'} ${made.contact?.name ?? 'the contact'} (${made.contact?.id ?? ''}, ${made.contact?.status ?? ''}).`,
+          );
+          setValues({});
+          onSaved();
+        } catch (err) {
+          setError(failText(err));
+        } finally {
+          setBusy(false);
+        }
+      }}
+    >
+      <div className="grid gap-3 sm:grid-cols-2">
+        {CONTACT_FIELDS.map((f) => (
+          // The control is a textarea or an input, chosen below.
+          // biome-ignore lint/a11y/noLabelWithoutControl: see above
+          <label key={f.key} className="flex flex-col gap-1 text-[13px]">
+            {f.label}
+            {f.area ? (
+              <textarea
+                className={field}
+                rows={4}
+                value={values[f.key] ?? ''}
+                onChange={(e) => setValues({ ...values, [f.key]: e.target.value })}
+              />
+            ) : (
+              <input
+                type="text"
+                className={field}
+                value={values[f.key] ?? ''}
+                onChange={(e) => setValues({ ...values, [f.key]: e.target.value })}
+              />
+            )}
+          </label>
+        ))}
+      </div>
+      <ErrorLine text={error} />
+      <NoteLine text={note} />
+      <div>
+        <button type="submit" className={primary} disabled={busy}>
+          Add contact
+        </button>
+      </div>
+    </form>
+  );
+}
+
+/**
+ * The contacts (CRM), filtered by status: each with its ID (the email draft's contact ID), and
+ * Covered when a creator made a video about LastStint.
+ */
+function ContactsList({ contacts }: { contacts: Contact[] }) {
+  const [status, setStatus] = useState('all');
+  const [done, setDone] = useState<Record<string, string>>({});
+  const [error, setError] = useState<string | null>(null);
+  const shown = contacts.filter((c) => status === 'all' || c.status === status);
+  return (
+    <div className="flex flex-col gap-2">
+      <label className="flex max-w-xs flex-col gap-1 text-[13px]">
+        Contact status
+        <select className={field} value={status} onChange={(e) => setStatus(e.target.value)}>
+          <option value="all">All</option>
+          {CONTACT_STATUSES.map((st) => (
+            <option key={st} value={st}>
+              {st.replace(/_/g, ' ')}
+            </option>
+          ))}
+        </select>
+      </label>
+      <ErrorLine text={error} />
+      {shown.length === 0 ? (
+        <Empty>No contacts.</Empty>
+      ) : (
+        shown.map((c) => (
+          <div
+            key={c.id}
+            // A labelled row of buttons, not form fields, so no <fieldset>.
+            // biome-ignore lint/a11y/useSemanticElements: see above
+            role="group"
+            aria-label={`Contact ${c.name}`}
+            className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--rule)] py-2 last:border-b-0"
+          >
+            <span className="min-w-0 break-words text-[14px]">
+              <Out href={c.url}>{c.name}</Out>
+              <span className="text-[var(--muted)]">
+                {' '}
+                · ID {c.id} · {done[c.id] ?? c.status}
+                {c.email ? ` · ${c.email}` : ''}
+                {typeof c.fit_score === 'number' ? ` · fit ${c.fit_score}/5` : ''}
+              </span>
+            </span>
+            {(done[c.id] ?? c.status) !== 'covered' && (
+              <button
+                type="button"
+                className={btn}
+                onClick={async () => {
+                  setError(null);
+                  try {
+                    const r = await setContactStatus(c.id, 'covered');
+                    setDone({ ...done, [c.id]: r.contact?.status ?? 'covered' });
+                  } catch (e) {
+                    setError(failText(e));
+                  }
+                }}
+              >
+                Covered
+              </button>
+            )}
+          </div>
+        ))
+      )}
+    </div>
+  );
+}
+
+/** The subreddit registry: cooldowns, removals, never and modmail-first; the owner can toggle never. */
+function Subreddits({ owner }: { owner: boolean }) {
+  const [subs, setSubs] = useState<Subreddit[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const load = useCallback(() => {
+    getSubreddits().then(setSubs, (e) => setError(failText(e)));
+  }, []);
+  useEffect(() => {
+    load();
+  }, [load]);
+  if (!subs) return error ? <ErrorLine text={error} /> : <Loading />;
+  return (
+    <div className="flex flex-col gap-2">
+      <ErrorLine text={error} />
+      <DataTable
+        caption="Subreddits"
+        head={['Subreddit', 'Cooldown', 'Last post', 'Removals', 'Status', 'Rules', '']}
+        text={[0, 4, 5]}
+        empty="No subreddits in the registry."
+        rows={subs.map((sub) => [
+          <Out key="n" href={`https://www.reddit.com/r/${sub.name}/about/rules`}>
+            r/{sub.name}
+          </Out>,
+          sub.cooldown_days ? `${sub.cooldown_days} days` : '—',
+          sub.last_post_at ? shortDate(sub.last_post_at) : '—',
+          sub.removals ?? 0,
+          isNever(sub)
+            ? `Never${sub.never_reason ? ` (${sub.never_reason})` : ''}`
+            : sub.modmail_first
+              ? 'Modmail first'
+              : 'Allowed',
+          sub.rules_summary || '—',
+          owner ? (
+            <button
+              key="t"
+              type="button"
+              className={isNever(sub) ? btn : danger}
+              onClick={async () => {
+                const never = !isNever(sub);
+                if (
+                  !window.confirm(
+                    never
+                      ? `Never post in r/${sub.name}? Waiting items for it are skipped.`
+                      : `Allow r/${sub.name} again?`,
+                  )
+                )
+                  return;
+                setError(null);
+                try {
+                  await setSubredditNever(sub.name, never);
+                  load();
+                } catch (e) {
+                  setError(failText(e));
+                }
+              }}
+            >
+              {isNever(sub) ? `Allow r/${sub.name}` : `Never r/${sub.name}`}
+            </button>
+          ) : (
+            ''
+          ),
+        ])}
+      />
+    </div>
+  );
+}
+
+export function MarketingPage({ access = 'owner' }: { access?: MarketingRole } = {}) {
+  const owner = access === 'owner';
   const [summary, setSummary] = useState<MarketingSummary | null>(null);
   const [off, setOff] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -1371,7 +1710,8 @@ export function MarketingPage() {
                 type="button"
                 aria-pressed={s.killSwitch}
                 className={s.killSwitch ? danger : btn}
-                disabled={killBusy}
+                // The run may stop everything, never restart it.
+                disabled={killBusy || (!owner && s.killSwitch)}
                 onClick={kill}
               >
                 {s.killSwitch ? 'Kill switch is on' : 'Kill switch'}
@@ -1425,7 +1765,13 @@ export function MarketingPage() {
               rows={s.caps.map((c) => [bucketLabel(c.bucket), c.used, c.max, capText(c)])}
             />
           </Section>
-          {pending ? <Queue items={pending} now={now} reload={load} /> : <Loading />}
+          <Section
+            title="Run"
+            sub="The Chrome run starts here (Start run) and ends here with its summary (End run)."
+          >
+            <RunControls onChange={load} />
+          </Section>
+          {pending ? <Queue items={pending} now={now} reload={load} owner={owner} /> : <Loading />}
           {ready ? (
             <BrowserQueue
               ready={ready.items}
@@ -1454,7 +1800,7 @@ export function MarketingPage() {
             ) : (
               <div className="flex flex-col gap-3">
                 {needs.map((i) => (
-                  <NeedsYouCard key={i.id} item={i} />
+                  <NeedsYouCard key={i.id} item={i} owner={owner} />
                 ))}
               </div>
             )}
@@ -1495,8 +1841,28 @@ export function MarketingPage() {
           >
             {sent ? <EmailReplies items={sent} /> : <Loading />}
           </Section>
-          <Section title="Settings">
-            <SettingsForm onSaved={load} />
+          {owner && (
+            <Section title="Settings">
+              <SettingsForm onSaved={load} />
+            </Section>
+          )}
+          <Section
+            title="Subreddits"
+            sub="The registry: cooldowns, removals, never and modmail-first. Never draft for a sub marked never."
+          >
+            <Subreddits owner={owner} />
+          </Section>
+          <Section
+            title="Add contact"
+            sub="A creator found on YouTube (saved by channel URL; a seeded creator with the same name is updated, not duplicated)."
+          >
+            <AddContact onSaved={load} />
+          </Section>
+          <Section
+            title="Contacts"
+            sub="Every creator with their ID (for an email draft). Covered: they made a video about LastStint."
+          >
+            {contacts ? <ContactsList contacts={contacts} /> : <Loading />}
           </Section>
           <Section
             title="Contacts needing an email"

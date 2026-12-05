@@ -18,6 +18,7 @@ interface Echo {
   query: string;
   secret: string | null;
   admin: string | null;
+  role: string | null;
   authorization: string | null;
   cookie: string | null;
   contentType: string | null;
@@ -107,6 +108,7 @@ describe('/api/admin/marketing/*', () => {
       query: '?dry=1&a=b',
       secret: 'test-proxy-secret',
       admin: 'admin@example.com',
+      role: 'owner',
       authorization: null,
       cookie: null,
       contentType: 'application/json',
@@ -241,6 +243,58 @@ describe('/api/admin/marketing/*', () => {
     expect(res.headers.get('Content-Type')).toBe('image/png');
     expect(res.headers.get('Cache-Control')).toBe('private, no-store');
     expect(new Uint8Array(await res.arrayBuffer())).toEqual(png);
+  });
+
+  it('passes an SVG share card through under a no-script CSP (cards are SVG, R13)', async () => {
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg"><text>card</text></svg>';
+    const res = await callWith(
+      {
+        MARKETING: fake(
+          () => new Response(svg, { headers: { 'Content-Type': 'image/svg+xml; charset=utf-8' } }),
+        ),
+      },
+      'GET',
+      '/api/admin/marketing/media/card-34',
+    );
+    expect(res.status).toBe(200);
+    expect(res.headers.get('Content-Type')).toBe('image/svg+xml');
+    expect(res.headers.get('Content-Security-Policy')).toMatch(/default-src 'none'.*sandbox/);
+    expect(res.headers.get('Content-Disposition')).toBe('inline; filename="card.svg"');
+    expect(res.headers.get('X-Content-Type-Options')).toBe('nosniff');
+    expect(await res.text()).toBe(svg);
+  });
+
+  it("the browser run's own account reaches only Marketing, as role run", async () => {
+    const run = await idToken({ sub: 'run', email: 'run@example.com' });
+    const res = await call('POST', '/api/admin/marketing/queue/q1/approve', {
+      token: run,
+      body: '{}',
+    });
+    expect(res.status).toBe(200);
+    const { echo } = (await res.json()) as { echo: Echo };
+    expect(echo.role).toBe('run');
+    expect(echo.admin).toBe('run@example.com');
+    // /api/admin/me says so (the page then shows only the Marketing tab) ...
+    const me = await call('GET', '/api/admin/me', { token: run });
+    expect(me.status).toBe(200);
+    expect(await me.json()).toMatchObject({ admin: false, role: 'run', email: 'run@example.com' });
+    // ... and the rest of the admin API refuses it.
+    expect((await call('GET', '/api/admin/races', { token: run })).status).toBe(403);
+    // An admin is the owner.
+    expect(await (await call('GET', '/api/admin/me')).json()).toMatchObject({
+      admin: true,
+      role: 'owner',
+    });
+  });
+
+  it('a run account on ADMIN_EMAILS too is still only the run', async () => {
+    const res = await callWith(
+      { MARKETING_RUN_EMAILS: 'admin@example.com' },
+      'POST',
+      '/api/admin/marketing/queue/q1/approve',
+      '{}',
+    );
+    expect(((await res.json()) as { echo: Echo }).echo.role).toBe('run');
   });
 
   it('logs each change that succeeds (POST, PATCH, DELETE), never a read or its body', async () => {
