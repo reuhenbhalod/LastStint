@@ -14,6 +14,12 @@
 // tickets.ts (type-only imports, erased at run time).
 
 import type { Page } from '@playwright/test';
+import type {
+  Contact,
+  MarketingSettings,
+  MarketingSummary,
+  QueueItemView,
+} from '../../src/admin/marketing.js';
 import type { AdminOverview, Mode, RecentPlayer } from '../../src/admin/overview.js';
 import type { AdminPlayer } from '../../src/admin/players.js';
 import type { Ticket } from '../../src/admin/tickets.js';
@@ -457,6 +463,198 @@ export interface State {
   overview: AdminOverview;
   tickets: { tickets: Ticket[]; admins: string[]; me: string };
   log: { entries: LogEntry[]; actions: string[] };
+  marketing: MarketingState;
+}
+
+// ---- Marketing (the marketing Worker behind /api/admin/marketing/*, its spec §4.4) ----------
+
+export interface MarketingState {
+  /** The proxy answers 503 marketing-off (the Worker isn't connected). */
+  off: boolean;
+  summary: MarketingSummary;
+  items: QueueItemView[];
+  settings: MarketingSettings;
+  contacts: Contact[];
+}
+
+export function queueItem(id: string, over: Partial<QueueItemView> = {}): QueueItemView {
+  return {
+    id,
+    created_at: iso(0, '08:00:00'),
+    platform: 'x',
+    kind: 'x_post',
+    lane: 'approve',
+    target_key: 'x:self',
+    target_url: null,
+    target_label: '@LastStint',
+    payload: { text: `Draft ${id}` },
+    rationale: 'A daily post for today’s race.',
+    risk_note: null,
+    checks: [{ name: 'dedupe', pass: true }],
+    campaign: null,
+    status: 'pending',
+    status_reason: null,
+    edited: 0,
+    expires_at: iso(-1, '07:59:00'),
+    sent_at: null,
+    result_url: null,
+    error: null,
+    preview: null,
+    targetInfo: null,
+    latest_stats: null,
+    ...over,
+  };
+}
+
+/** A 1×1 PNG, for the media preview. */
+export const PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+  'base64',
+);
+
+export function marketingFixture(): MarketingState {
+  return {
+    off: false,
+    summary: {
+      today_pt: '2026-11-11',
+      killSwitch: false,
+      senderMode: 'dry',
+      budget: { monthUsd: 50, spentUsd: 12.4, reservedUsd: 1.3, remainingUsd: 37.6 },
+      caps: [
+        { bucket: 'x_own', used: 1, max: 4 },
+        { bucket: 'x_dm_first', used: 5, max: 5 },
+        { bucket: 'reddit_post', used: 0, max: 1 },
+      ],
+      pending: 4,
+      needsOwner: 2,
+      expiringToday: 1,
+      connections: {
+        x: { connected: true, account: '@LastStint' },
+        reddit: { connected: false, problem: 'token expired' },
+        google: { connected: true, account: 'hello@laststint.com' },
+        youtube: { connected: true },
+      },
+      lastRun: { kind: 'morning', startedAt: iso(0, '16:00:00'), endedAt: iso(0, '16:09:00') },
+    },
+    items: [
+      queueItem('q-x', {
+        created_at: iso(0, '09:00:00'),
+        payload: {
+          text: 'Today’s race: can you beat the real call? laststint.com/?c=x-daily-40',
+          media_keys: ['card-40'],
+        },
+        preview: 'Today’s race: can you beat the real call? laststint.com/?c=x-daily-40',
+        checks: [
+          { name: 'no @mentions', pass: true },
+          { name: 'length', pass: true },
+        ],
+      }),
+      queueItem('q-reddit', {
+        created_at: iso(0, '08:30:00'),
+        platform: 'reddit',
+        kind: 'reddit_post',
+        target_key: 'reddit:sub:formulaone',
+        target_url: 'https://www.reddit.com/r/formulaone',
+        target_label: 'r/formulaone',
+        payload: {
+          sub: 'formulaone',
+          kind: 'self',
+          title: 'I made a strategy game',
+          body: 'Hi all.',
+        },
+        rationale: 'Self-promotion Saturday thread allowed.',
+        risk_note: 'Mods remove low-effort posts.',
+        checks: { rules: { pass: true, detail: 'checked 10 min ago' }, cooldown: false },
+        expires_at: iso(-6),
+        targetInfo: {
+          subreddit: {
+            name: 'formulaone',
+            rulesSummary: 'Self-promotion on Saturdays only.',
+            rulesFetchedAt: iso(1),
+          },
+        },
+      }),
+      queueItem('q-email', {
+        created_at: iso(0, '08:00:00'),
+        platform: 'email',
+        kind: 'email_new',
+        target_key: 'email:ann@creator.test',
+        target_url: 'https://www.youtube.com/@anncreates',
+        target_label: 'Ann Creates',
+        payload: { to: 'ann@creator.test', subject: 'A daily F1 strategy game', body: 'Hi Ann,' },
+        rationale: 'Covers strategy calls weekly.',
+        targetInfo: {
+          creator: { name: 'Ann Creates', audience: 12000, fit: 4, hook: 'Monaco 1988 video' },
+        },
+      }),
+      queueItem('q-dm', {
+        created_at: iso(0, '07:00:00'),
+        kind: 'x_dm_first',
+        target_key: 'x:user:42',
+        target_url: 'https://x.com/f1fan',
+        target_label: '@f1fan',
+        payload: {
+          participant_id: '42',
+          username: 'f1fan',
+          text: 'Hi! Thought you might like this.',
+        },
+        targetInfo: { x: { author: 'f1fan', text: 'Who else misses refuelling?' } },
+      }),
+      queueItem('q-manual', {
+        status: 'needs_owner',
+        platform: 'reddit',
+        kind: 'reddit_post',
+        target_label: 'r/F1Game',
+        status_reason: 'reddit_mode manual: post it yourself',
+        result_url: 'https://www.reddit.com/r/F1Game/submit?title=Hi',
+        payload: { title: 'Hi', body: 'A strategy game.' },
+      }),
+      queueItem('q-discord', {
+        status: 'needs_owner',
+        platform: 'discord',
+        kind: 'manual_dm',
+        target_label: 'F1 Strategy server',
+        target_url: 'https://discord.gg/example',
+        payload: { handle: 'mod', url: 'https://discord.gg/example', text: 'Hello mods.' },
+      }),
+      queueItem('q-sent', {
+        status: 'sent',
+        sent_at: iso(1),
+        target_label: '@LastStint',
+        result_url: 'https://x.com/LastStint/status/1',
+        latest_stats: { likes: 4, replies: 1 },
+      }),
+      queueItem('q-old', { status: 'sent', sent_at: iso(10), target_label: 'old one' }),
+    ],
+    settings: {
+      x_approval_until: '2026-11-25',
+      reddit_mode: 'api',
+      postal_address: '',
+      monthly_budget_usd: 50,
+      caps: { x_own: 4, x_dm_first: 5, reddit_post: 1 },
+    },
+    contacts: [
+      {
+        id: 'c1',
+        name: 'Bo Laps',
+        platform: 'youtube',
+        url: 'https://www.youtube.com/@bolaps',
+        contact_route: 'about-page-manual',
+        email: null,
+        audience: 5400,
+        status: 'found',
+      },
+      {
+        id: 'c2',
+        name: 'Has Email',
+        platform: 'youtube',
+        url: 'https://www.youtube.com/@has',
+        contact_route: 'about-page-manual',
+        email: 'has@x.test',
+        status: 'ready',
+      },
+    ],
+  };
 }
 
 export function defaultState(): State {
@@ -703,6 +901,7 @@ export function defaultState(): State {
         },
       ],
     },
+    marketing: marketingFixture(),
   };
 }
 
@@ -814,13 +1013,25 @@ export async function fakeAdmin(page: Page, edit?: (s: State) => void): Promise<
         json: { error: rule.failure.error ?? 'http-error', detail: rule.failure.detail },
       });
     }
+    // The marketing Worker's share-card image (passed through by the proxy).
+    if (
+      path.startsWith('/api/admin/marketing/media/') &&
+      method === 'GET' &&
+      !state.marketing.off
+    ) {
+      return route.fulfill({ contentType: 'image/png', body: PNG });
+    }
     try {
       const json = answer(state, method, path, url.searchParams, body as Record<string, unknown>);
       if (json === undefined) return route.fulfill({ status: 404, json: { error: 'not-found' } });
       return route.fulfill({ json });
     } catch (e) {
       if (e instanceof Refused) {
-        return route.fulfill({ status: e.status, json: { error: e.error, detail: e.detail } });
+        const reasons = (e as Refused & { reasons?: string[] }).reasons;
+        return route.fulfill({
+          status: e.status,
+          json: { error: e.error, detail: e.detail, ...(reasons ? { reasons } : {}) },
+        });
       }
       throw e;
     }
@@ -1090,6 +1301,7 @@ function answer(
       .slice(0, 200);
     return { entries, actions: s.log.actions };
   }
+  if (path.startsWith('/api/admin/marketing/')) return marketing(s, method, path, q, b);
   return undefined;
 }
 
@@ -1111,4 +1323,105 @@ export function nextDialog(page: Page, accept: boolean): Promise<string> {
       resolve(text);
     });
   });
+}
+
+/** The marketing Worker's admin API (its spec §4.4), as the proxy passes it through. */
+function marketing(
+  s: State,
+  method: string,
+  path: string,
+  q: URLSearchParams,
+  b: Record<string, unknown>,
+): unknown {
+  const m = s.marketing;
+  if (m.off) throw new Refused(503, 'marketing-off', 'the marketing Worker is not connected');
+  const rest = path.slice('/api/admin/marketing'.length);
+  const get = method === 'GET';
+  // The proxy logs every change that succeeds (adminMarketing.ts).
+  const logged = <T>(v: T): T => {
+    audit(s, 'marketing', { method, path: rest });
+    return v;
+  };
+  if (rest === '/summary' && get) {
+    return {
+      ...m.summary,
+      pending: m.items.filter((i) => i.status === 'pending').length,
+      needsOwner: m.items.filter((i) => i.status === 'needs_owner').length,
+    };
+  }
+  if (rest === '/queue' && get) {
+    return { items: m.items.filter((i) => i.status === q.get('status')) };
+  }
+  if (rest === '/kill' && method === 'POST') {
+    m.summary.killSwitch = !!b.on;
+    return logged({ killSwitch: m.summary.killSwitch });
+  }
+  if (rest === '/settings' && get) return { settings: m.settings };
+  if (rest === '/settings' && method === 'PATCH') {
+    const caps = (b.caps ?? {}) as Record<string, number>;
+    for (const [k, v] of Object.entries(caps)) {
+      if (v > (m.settings.caps[k] ?? 0))
+        throw new Refused(400, 'cap-raise', `${k} can only be lowered`);
+    }
+    m.settings = {
+      ...m.settings,
+      ...b,
+      caps: { ...m.settings.caps, ...caps },
+    } as MarketingSettings;
+    return logged({ settings: m.settings });
+  }
+  if (rest === '/contacts' && get) return { contacts: m.contacts };
+  const ct = /^\/contacts\/([^/]+)$/.exec(rest);
+  if (ct && method === 'PATCH') {
+    const c = m.contacts.find((x) => x.id === ct[1]);
+    if (!c) throw new Refused(404, 'not-found');
+    c.email = String(b.email);
+    return logged({ contact: c });
+  }
+  const qi = /^\/queue\/([^/]+)\/(approve|skip|never|mark-sent)$/.exec(rest);
+  if (qi && method === 'POST') {
+    const item = m.items.find((x) => x.id === qi[1]);
+    if (!item) throw new Refused(404, 'not-found');
+    const now = new Date(NOW).toISOString();
+    if (qi[2] === 'approve') {
+      const payload = b.payload as Record<string, string> | undefined;
+      if (payload && Object.values(payload).some((v) => /bad-link/.test(v))) {
+        throw Object.assign(new Refused(400, 'checks-failed', 'the edit failed its checks'), {
+          reasons: ['a link to another site'],
+        });
+      }
+      if (payload) {
+        item.payload = { ...item.payload, ...payload };
+        item.edited = 1;
+      }
+      if (m.summary.killSwitch) {
+        Object.assign(item, { status: 'blocked', status_reason: 'killed' });
+      } else if (item.kind === 'x_dm_first') {
+        Object.assign(item, { status: 'blocked', status_reason: 'cap-reached' });
+      } else {
+        Object.assign(item, {
+          status: 'sent',
+          sent_at: now,
+          result_url: item.platform === 'x' ? 'https://x.com/LastStint/status/99' : null,
+          status_reason: item.platform === 'x' ? null : 'dry-run',
+        });
+      }
+      return logged({ ...item });
+    }
+    if (qi[2] === 'skip') {
+      item.status = 'skipped';
+      return logged({ ...item });
+    }
+    if (qi[2] === 'never') {
+      for (const i of m.items) {
+        if (i.target_key === item.target_key && i.status === 'pending') i.status = 'skipped';
+      }
+      return logged({ ...item });
+    }
+    if (qi[2] === 'mark-sent') {
+      Object.assign(item, { status: 'sent', sent_at: now, result_url: String(b.url) });
+      return logged({ ...item });
+    }
+  }
+  return undefined;
 }

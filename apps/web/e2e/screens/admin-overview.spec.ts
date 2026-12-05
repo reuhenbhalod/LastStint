@@ -221,6 +221,7 @@ test('every admin page fits the width without a sideways scroll', async ({ page 
     '/admin/today',
     '/admin/schedule',
     '/admin/eras',
+    '/admin/marketing',
     '/admin/tickets',
     '/admin/log',
   ]) {
