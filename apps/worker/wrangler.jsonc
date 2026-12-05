@@ -48,6 +48,7 @@
     "AUTH0_CLIENT_ID": "Pdlxz3iAqJse61VUhOGpF8wSeFgV7yxM",
     // Admins (the /admin page): Google account emails, comma-separated. Add yours here.
     "ADMIN_EMAILS": "purohit.abhiram@gmail.com,reuhenbhalod@gmail.com",
+    "MARKETING_RUN_EMAILS": "mincherfinder@gmail.com",
     // Eras test mode (eras spec §5, §16): every era and race open, Draft races shown.
     // Always false in production; only the staging env below turns it on.
     "ERAS_TEST_MODE": "false"
