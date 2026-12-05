@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import pools from '../../../../data/pools.json';
 import { GROUPS, TABS, adminTab } from './AdminPage.js';
 import {
+  ACTION_LABELS,
   type Pools,
   type VersusMatch,
   carName,
@@ -23,7 +24,7 @@ import {
 } from './v2.js';
 
 describe('admin tabs', () => {
-  it('lists the ten tabs in three groups (docs/admin-tracking-spec.md T5)', () => {
+  it('lists the eleven tabs in four groups (T5, and Growth for marketing)', () => {
     expect(TABS.map((t) => `${t.group}: ${t.label}`)).toEqual([
       'Players: Overview',
       'Players: Players',
@@ -33,10 +34,12 @@ describe('admin tabs', () => {
       'Content: Today',
       'Content: Schedule',
       'Content: Eras',
+      'Growth: Marketing',
       'Support: Tickets',
       'Support: Log',
     ]);
-    expect(GROUPS).toEqual(['Players', 'Content', 'Support']);
+    expect(GROUPS).toEqual(['Players', 'Content', 'Growth', 'Support']);
+    expect(TABS.find((t) => t.id === 'marketing')?.href).toBe('/admin/marketing');
     expect(TABS.find((t) => t.id === 'overview')?.href).toBe('/admin');
     expect(TABS.find((t) => t.id === 'today')?.href).toBe('/admin/today');
   });
@@ -50,6 +53,7 @@ describe('admin tabs', () => {
     expect(adminTab('/admin/today')).toBe('today');
     expect(adminTab('/admin/today/')).toBe('today');
     expect(adminTab('/admin/log/')).toBe('log');
+    expect(adminTab('/admin/marketing')).toBe('marketing');
     for (const t of TABS) expect(adminTab(t.href)).toBe(t.id);
     // The old URLs keep their pages.
     expect(adminTab('/admin/stats')).toBe('stats');
@@ -142,6 +146,15 @@ describe('Log', () => {
     expect(logSummary({ action: 'player-name', detail: { id: 'p1', to: '' } })).toBe(
       'p1: name cleared',
     );
+  });
+
+  it('the marketing proxy’s changes: a label for the filter, and the method and path', () => {
+    expect(ACTION_LABELS.marketing).toBe('Marketing');
+    // Every action the Worker lists has a label, so the filter shows none raw.
+    expect(Object.keys(ACTION_LABELS)).toContain('ticket-delete');
+    expect(
+      logSummary({ action: 'marketing', detail: { method: 'POST', path: '/queue/q1/approve' } }),
+    ).toBe('POST /queue/q1/approve');
   });
 });
 

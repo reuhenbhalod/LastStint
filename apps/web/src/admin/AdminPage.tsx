@@ -1,11 +1,13 @@
 // The admin page (/admin): for the people running the game. Sign in with an account on the
 // Worker's ADMIN_EMAILS list. The tabs (docs/admin-v2-spec.md, docs/admin-tracking-spec.md T5),
-// in three groups, each shown only once the server has confirmed the sign-in is an admin's:
+// in four groups, each shown only once the server has confirmed the sign-in is an admin's:
 //   Players: Overview (/admin, OverviewPage.tsx: who plays, from where, how far they get),
 //     Players, Runs, Versus and Stats.
 //   Content: Today (/admin/today, the health check and the announcement), Schedule
 //     (/admin/schedule, SchedulePage.tsx; on localhost its race list works without signing in)
 //     and Eras.
+//   Growth: Marketing (/admin/marketing, MarketingPage.tsx: the marketing agent's approval queue,
+//     kill switch, caps and budget, through the marketing Worker; laststint-marketing spec §11.8).
 //   Support: Tickets and Log.
 // Each is its own *Page.tsx, built from the shared layout in kit.tsx.
 
@@ -16,6 +18,7 @@ import { ApiError } from '../api.js';
 import { Brand } from '../components/Brand.js';
 import { ErasAdminPage } from './ErasAdminPage.js';
 import { LogPage } from './LogPage.js';
+import { MarketingPage } from './MarketingPage.js';
 import { ErrorLine } from './Notice.js';
 import { OverviewPage } from './OverviewPage.js';
 import { PlayersPage } from './PlayersPage.js';
@@ -37,11 +40,12 @@ export type Tab =
   | 'today'
   | 'schedule'
   | 'eras'
+  | 'marketing'
   | 'tickets'
   | 'log';
 
-export type TabGroup = 'Players' | 'Content' | 'Support';
-export const GROUPS: TabGroup[] = ['Players', 'Content', 'Support'];
+export type TabGroup = 'Players' | 'Content' | 'Growth' | 'Support';
+export const GROUPS: TabGroup[] = ['Players', 'Content', 'Growth', 'Support'];
 
 export const TABS: Array<{ id: Tab; label: string; href: string; group: TabGroup }> = [
   { id: 'overview', label: 'Overview', href: '/admin', group: 'Players' },
@@ -52,6 +56,7 @@ export const TABS: Array<{ id: Tab; label: string; href: string; group: TabGroup
   { id: 'today', label: 'Today', href: '/admin/today', group: 'Content' },
   { id: 'schedule', label: 'Schedule', href: '/admin/schedule', group: 'Content' },
   { id: 'eras', label: 'Eras', href: '/admin/eras', group: 'Content' },
+  { id: 'marketing', label: 'Marketing', href: '/admin/marketing', group: 'Growth' },
   { id: 'tickets', label: 'Tickets', href: '/admin/tickets', group: 'Support' },
   { id: 'log', label: 'Log', href: '/admin/log', group: 'Support' },
 ];
@@ -178,7 +183,7 @@ export function AdminPage() {
           </span>
         </div>
         {/* The tabs show once the server confirms an admin (on localhost, always, for the
-            sign-in-free race list), in three groups. On a phone each group is a row with its
+            sign-in-free race list), in four groups. On a phone each group is a row with its
             label, the links wrapping beside it, so every tab stays in view; from sm the groups
             sit in one row, split by a thin rule, scrolling sideways if they must. */}
         {showNav && (
@@ -269,6 +274,7 @@ export function AdminPage() {
         {signedIn && tab === 'versus' && <VersusAdminPage />}
         {signedIn && tab === 'stats' && <StatsPage />}
         {signedIn && tab === 'tickets' && <TicketsPage />}
+        {signedIn && tab === 'marketing' && <MarketingPage />}
         {signedIn && tab === 'log' && <LogPage />}
         {tab === 'schedule' && (signedIn || local) && <SchedulePage signedIn={signedIn} />}
       </main>
