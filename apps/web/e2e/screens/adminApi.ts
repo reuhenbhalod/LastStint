@@ -475,6 +475,11 @@ export interface MarketingState {
   items: QueueItemView[];
   settings: MarketingSettings;
   contacts: Contact[];
+  /** Item IDs whose claim answers 429 cap-reached. */
+  capFull?: string[];
+  /** Bodies sent to POST /browser/drafts and /contacts/:id/replied. */
+  drafts: Record<string, unknown>[];
+  replied: Array<Record<string, unknown>>;
 }
 
 export function queueItem(id: string, over: Partial<QueueItemView> = {}): QueueItemView {
@@ -502,6 +507,7 @@ export function queueItem(id: string, over: Partial<QueueItemView> = {}): QueueI
     preview: null,
     targetInfo: null,
     latest_stats: null,
+    executor: 'browser',
     ...over,
   };
 }
@@ -515,6 +521,8 @@ export const PNG = Buffer.from(
 export function marketingFixture(): MarketingState {
   return {
     off: false,
+    drafts: [],
+    replied: [],
     summary: {
       today_pt: '2026-11-11',
       killSwitch: false,
@@ -600,8 +608,40 @@ export function marketingFixture(): MarketingState {
         },
         targetInfo: { x: { author: 'f1fan', text: 'Who else misses refuelling?' } },
       }),
+      queueItem('q-ready-x', {
+        status: 'approved',
+        target_label: '@LastStint (results)',
+        created_at: iso(1, '09:00:00'),
+        payload: { text: 'Can you beat the real call today? laststint.com/?c=x-daily-41' },
+      }),
+      queueItem('q-ready-email', {
+        status: 'approved',
+        platform: 'email',
+        kind: 'email_new',
+        target_key: 'email:cy@creator.test',
+        target_label: 'Cy Racing',
+        payload: { contact_id: 'c4', subject: 'A strategy game', body: 'Hi Cy,' },
+      }),
+      queueItem('q-claimed', {
+        status: 'sending',
+        platform: 'reddit',
+        kind: 'reddit_comment',
+        target_label: 'r/F1Technical thread',
+        lease_expires_at: iso(0, '12:10:00'),
+        claimed_by: 'browser:other@example.com',
+        payload: { text: 'Good question.' },
+      }),
+      queueItem('q-sent-email', {
+        status: 'sent',
+        sent_at: iso(2),
+        platform: 'email',
+        kind: 'email_new',
+        target_label: 'Dee Pits',
+        payload: { contact_id: 'c3', subject: 'Hello', body: 'Hi Dee,' },
+      }),
       queueItem('q-manual', {
         status: 'needs_owner',
+        executor: 'manual',
         platform: 'reddit',
         kind: 'reddit_post',
         target_label: 'r/F1Game',
@@ -611,6 +651,7 @@ export function marketingFixture(): MarketingState {
       }),
       queueItem('q-discord', {
         status: 'needs_owner',
+        executor: 'manual',
         platform: 'discord',
         kind: 'manual_dm',
         target_label: 'F1 Strategy server',
@@ -1396,6 +1437,9 @@ function marketing(
       }
       if (m.summary.killSwitch) {
         Object.assign(item, { status: 'blocked', status_reason: 'killed' });
+      } else if (item.executor === 'browser') {
+        // Amendment H1.1: approving a browser item only makes it claimable.
+        Object.assign(item, { status: 'approved' });
       } else if (item.kind === 'x_dm_first') {
         Object.assign(item, { status: 'blocked', status_reason: 'cap-reached' });
       } else {
@@ -1422,6 +1466,114 @@ function marketing(
       Object.assign(item, { status: 'sent', sent_at: now, result_url: String(b.url) });
       return logged({ ...item });
     }
+  }
+  // The browser run (Amendment H1.3).
+  if (rest === '/browser/claimable' && get) {
+    if (m.summary.killSwitch) return { killed: true, items: [] };
+    return {
+      killed: false,
+      items: m.items
+        .filter((i) => i.status === 'approved' && i.executor === 'browser')
+        .map((i) => ({ ...i, attempts: i.attempts ?? 0, capRemaining: 3 })),
+    };
+  }
+  const bi = /^\/browser\/items\/([^/]+)\/(claim|posted|failed|release)$/.exec(rest);
+  if (bi && method === 'POST') {
+    const item = m.items.find((x) => x.id === bi[1]);
+    if (!item) throw new Refused(404, 'not-found');
+    const lease = `lease-${item.id}`;
+    if (bi[2] === 'claim') {
+      if (m.summary.killSwitch) throw new Refused(423, 'killed', 'the kill switch is on');
+      if (item.status !== 'approved') throw new Refused(409, 'not-claimable', 'not approved');
+      if (m.capFull?.includes(item.id))
+        throw new Refused(429, 'cap-reached', 'today’s cap is full');
+      const until = new Date(NOW + 15 * 60_000).toISOString();
+      Object.assign(item, {
+        status: 'sending',
+        lease_expires_at: until,
+        claimed_by: `browser:${s.email}`,
+      });
+      const email = item.platform === 'email';
+      const p = item.payload as Record<string, string>;
+      return logged({
+        item: { ...item, attempts: 1, capRemaining: 2 },
+        lease_id: lease,
+        lease_expires_at: until,
+        task: email
+          ? {
+              site: 'gmail',
+              action: 'compose_email',
+              open_url: 'https://mail.google.com/mail/u/0/#inbox?compose=new',
+              fields: {
+                to: 'cy@creator.test',
+                subject: p.subject,
+                body: `${p.body}\n\n1 Pit Lane`,
+              },
+              notes: ['Send from the LastStint Gmail account.'],
+            }
+          : {
+              site: 'x',
+              action: 'post',
+              open_url: 'https://x.com/compose/post',
+              fields: { text: p.text },
+              media: [],
+              notes: ['Post as @LastStint.'],
+            },
+      });
+    }
+    if (b.lease_id !== lease || item.status !== 'sending') {
+      throw new Refused(409, 'lease-mismatch', 'that lease isn’t this item’s');
+    }
+    if (bi[2] === 'posted') {
+      if (!/^https:\/\//.test(String(b.url))) throw new Refused(400, 'bad-url', 'not https');
+      Object.assign(item, {
+        status: 'sent',
+        sent_at: new Date(NOW).toISOString(),
+        result_url: b.url,
+      });
+    } else if (bi[2] === 'failed') {
+      Object.assign(
+        item,
+        b.landed === 'no'
+          ? { status: 'approved', status_reason: String(b.reason) }
+          : { status: 'needs_owner', status_reason: 'outcome-unknown' },
+      );
+    } else {
+      Object.assign(item, { status: 'approved', status_reason: String(b.reason) });
+    }
+    return logged({ item: { ...item } });
+  }
+  if (rest === '/browser/drafts' && method === 'POST') {
+    const text = Object.values(b)
+      .filter((v) => typeof v === 'string')
+      .join(' ');
+    if (/@\w/.test(String(b.text ?? ''))) {
+      throw Object.assign(new Refused(400, 'refused', 'the draft failed its checks'), {
+        reasons: ['mentions-other-account'],
+      });
+    }
+    const id = `q-new-${m.items.length}`;
+    m.items.push(
+      queueItem(id, {
+        kind: String(b.kind),
+        platform: String(b.kind).startsWith('reddit')
+          ? 'reddit'
+          : String(b.kind).startsWith('email')
+            ? 'email'
+            : 'x',
+        payload: b,
+        rationale: String(b.rationale),
+        created_at: new Date(NOW).toISOString(),
+        target_label: text.slice(0, 20),
+      }),
+    );
+    m.drafts.push(b);
+    return logged({ item_id: id, lane: 'approve', status: 'pending', executor: 'browser' });
+  }
+  const rp = /^\/contacts\/([^/]+)\/replied$/.exec(rest);
+  if (rp && method === 'POST') {
+    m.replied.push({ id: rp[1] as string, ...b });
+    return logged({ contact: { id: rp[1], status: b.opt_out ? 'do_not_contact' : 'replied' } });
   }
   return undefined;
 }

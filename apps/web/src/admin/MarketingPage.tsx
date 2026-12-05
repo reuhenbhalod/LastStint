@@ -11,42 +11,58 @@ import { ApiError } from '../api.js';
 import { ErrorLine, NoteLine } from './Notice.js';
 import { DataTable, Empty, Loading, PAGE, PageHeader, Section, StatGrid, Tile } from './kit.js';
 import {
+  type BrowserItem,
+  type Claim,
   type Contact,
+  DRAFT_KINDS,
   type MarketingSettings,
   type MarketingSummary,
   PLATFORM_NAMES,
   type QueueItemView,
   approveItem,
+  browserState,
   bucketLabel,
   budgetPercent,
   canEdit,
   capText,
   checkList,
+  claimItem,
   copyText,
+  createDraft,
+  draftInput,
   draftText,
   editableFields,
   expiresLabel,
   fieldLabel,
+  getClaimable,
   getContacts,
   getQueue,
   getSettings,
   getSummary,
   isHttpsUrl,
+  keepClaim,
   kindLabel,
+  leaseText,
+  markFailed,
+  markPosted,
+  markReplied,
   markSent,
   mediaUrl,
   needsEmail,
   neverTarget,
   platformsOf,
   recentSent,
+  releaseItem,
   resultText,
   safeHref,
   saveContactEmail,
   saveSettings,
+  savedClaims,
   setKill,
   settingsPatch,
   skipItem,
   statsText,
+  taskFields,
   usd,
 } from './marketing.js';
 import { shortDate } from './players.js';
@@ -633,6 +649,533 @@ function Connections({ s }: { s: MarketingSummary }) {
   );
 }
 
+/** A field from a claimed task: its text in a read-only box, and a Copy button named for it. */
+function CopyField({ label, value }: { label: string; value: string }) {
+  const [note, setNote] = useState<string | null>(null);
+  const id = `copy-${label.replace(/\W+/g, '-').toLowerCase()}-${value.length}`;
+  return (
+    <div className="flex flex-col gap-1 text-[13px]">
+      <label htmlFor={id} className="font-semibold">
+        {label}
+      </label>
+      <textarea
+        id={id}
+        readOnly
+        className={field}
+        rows={Math.min(
+          10,
+          Math.max(1, Math.ceil(value.length / 60) + (value.match(/\n/g)?.length ?? 0)),
+        )}
+        value={value}
+      />
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          className={btn}
+          onClick={async () => {
+            try {
+              await navigator.clipboard.writeText(value);
+              setNote('Copied.');
+            } catch {
+              setNote('Couldn’t copy: select the text and copy it.');
+            }
+          }}
+        >
+          Copy {label.toLowerCase()}
+        </button>
+        {note && <output className="text-[12px] text-[var(--muted)]">{note}</output>}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * One item for the Chrome run (Amendment H1.2): Claim (the Worker re-checks everything, takes a
+ * cap slot and gives a 15-minute lease and the exact task), then Mark posted with the post's
+ * link, Mark failed with a reason, or Release when nothing was tried. Names stay the same on
+ * every card; the card's own name says which item it is.
+ */
+function BrowserCard({
+  item,
+  initial,
+  now,
+}: {
+  item: BrowserItem | QueueItemView;
+  initial: Claim | null;
+  now: number;
+}) {
+  const [claim, setClaim] = useState<Claim | null>(initial);
+  const [status, setStatus] = useState<string>(item.status);
+  const [url, setUrl] = useState('');
+  const [reason, setReason] = useState('');
+  const [landed, setLanded] = useState<'no' | 'unknown'>('unknown');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [resultUrl, setResultUrl] = useState<string | null>(null);
+  const label = `${kindLabel(item.kind, item.platform)} to ${item.target_label}`;
+  const leaseEnds =
+    claim?.lease_expires_at ?? ('lease_expires_at' in item ? item.lease_expires_at : null);
+
+  const run = async (f: () => Promise<void>) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await f();
+    } catch (e) {
+      setError(failText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const finish = (next: { status: string }, keep = false) => {
+    setStatus(next.status);
+    if (!keep) {
+      keepClaim(item.id, null);
+      setClaim(null);
+    }
+  };
+
+  return (
+    <article
+      aria-label={label}
+      className="flex min-w-0 flex-col gap-2 rounded-lg border border-[var(--rule)] p-3"
+    >
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+        <span className="text-[13px] font-semibold">{label}</span>
+        <output aria-label="State" className="text-[12px] font-semibold">
+          {browserState(status as QueueItemView['status'])}
+        </output>
+      </div>
+      <p className="m-0 text-[13px] text-[var(--muted)]">
+        {expiresLabel(item.expires_at, now)}
+        {'capRemaining' in item && ` · ${item.capRemaining} left in today’s cap`}
+      </p>
+      {status === 'sending' && leaseEnds && (
+        <p className="m-0 text-[13px] font-semibold">{leaseText(leaseEnds, Date.now())}</p>
+      )}
+      {!claim && status !== 'sending' && (
+        <p className="m-0 whitespace-pre-wrap break-words rounded-md border border-[var(--rule)] px-3 py-2 text-[14px]">
+          {draftText(item)}
+        </p>
+      )}
+      {claim && (
+        <div className="flex flex-col gap-2">
+          <a
+            href={safeHref(claim.task.open_url)}
+            target="_blank"
+            rel="noopener noreferrer"
+            className={btn}
+          >
+            Open the page to post
+          </a>
+          {taskFields(claim.task).map((f) => (
+            <CopyField key={f.key} label={f.label} value={f.value} />
+          ))}
+          {(claim.task.media ?? []).length > 0 && (
+            <p className="m-0 text-[13px]">
+              Attach:{' '}
+              {(claim.task.media ?? []).map((m, i) => (
+                <span key={m.key}>
+                  {i > 0 && ', '}
+                  <Out href={m.url}>image {m.key}</Out>
+                </span>
+              ))}
+            </p>
+          )}
+          {claim.task.notes.length > 0 && (
+            <ul className="m-0 pl-5 text-[13px]" aria-label="Notes">
+              {claim.task.notes.map((n) => (
+                <li key={n}>{n}</li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+      <ErrorLine text={error} />
+      {resultUrl && (
+        <p className="m-0 text-[13px]">
+          <Out href={resultUrl}>Open what was posted</Out>
+        </p>
+      )}
+      {status === 'approved' && !claim && (
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            className={primary}
+            disabled={busy}
+            onClick={() =>
+              run(async () => {
+                const c = await claimItem(item.id);
+                if (c.item.status !== 'sending') {
+                  setStatus(c.item.status);
+                  return;
+                }
+                keepClaim(item.id, c);
+                setClaim(c);
+                setStatus('sending');
+              })
+            }
+          >
+            Claim
+          </button>
+        </div>
+      )}
+      {status === 'sending' && !claim && (
+        <p className="m-0 text-[13px] text-[var(--muted)]">
+          Claimed{'claimed_by' in item && item.claimed_by ? ` by ${item.claimed_by}` : ''} in
+          another tab. Let the lease run out; the item then comes to Needs you.
+        </p>
+      )}
+      {status === 'sending' && claim && (
+        <div className="flex flex-col gap-3 border-t border-[var(--rule)] pt-3">
+          <form
+            className="flex flex-col gap-1.5"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!isHttpsUrl(url.trim())) {
+                setError('The posted URL must be an https:// link.');
+                return;
+              }
+              run(async () => {
+                const r = await markPosted(item.id, claim.lease_id, url.trim());
+                setResultUrl(url.trim());
+                finish(r.item);
+              });
+            }}
+          >
+            <label className="flex flex-col gap-1 text-[13px]">
+              Posted URL
+              <input
+                type="url"
+                className={field}
+                placeholder="https://…"
+                value={url}
+                onChange={(e) => setUrl(e.target.value)}
+              />
+            </label>
+            <div>
+              <button type="submit" className={primary} disabled={busy}>
+                Mark posted
+              </button>
+            </div>
+          </form>
+          <form
+            className="flex flex-col gap-1.5"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!reason.trim()) {
+                setError('Say what went wrong first.');
+                return;
+              }
+              run(async () => {
+                const r = await markFailed(
+                  item.id,
+                  claim.lease_id,
+                  reason.trim().slice(0, 300),
+                  landed,
+                );
+                finish(r.item);
+              });
+            }}
+          >
+            <label className="flex flex-col gap-1 text-[13px]">
+              Failure reason
+              <input
+                type="text"
+                maxLength={300}
+                className={field}
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+              />
+            </label>
+            <label className="flex flex-col gap-1 text-[13px]">
+              Did anything get published?
+              <select
+                className={field}
+                value={landed}
+                onChange={(e) => setLanded(e.target.value === 'no' ? 'no' : 'unknown')}
+              >
+                <option value="unknown">Not sure (it may have posted)</option>
+                <option value="no">No, the site showed an error before posting</option>
+              </select>
+            </label>
+            <div className="flex flex-wrap gap-2">
+              <button type="submit" className={danger} disabled={busy}>
+                Mark failed
+              </button>
+              <button
+                type="button"
+                className={btn}
+                disabled={busy}
+                onClick={() =>
+                  run(async () => {
+                    const r = await releaseItem(
+                      item.id,
+                      claim.lease_id,
+                      reason.trim().slice(0, 300) || 'stopped before posting',
+                    );
+                    finish(r.item);
+                  })
+                }
+              >
+                Release (nothing was tried)
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+    </article>
+  );
+}
+
+function BrowserQueue({
+  ready,
+  claimed,
+  killed,
+  now,
+  reload,
+}: {
+  ready: BrowserItem[];
+  claimed: QueueItemView[];
+  killed: boolean;
+  now: number;
+  reload: () => void;
+}) {
+  const saved = savedClaims();
+  const ids = new Set(ready.map((i) => i.id));
+  const all: Array<BrowserItem | QueueItemView> = [
+    ...claimed.filter((i) => !ids.has(i.id)),
+    ...ready,
+  ];
+  return (
+    <Section
+      title="Ready to post (browser run)"
+      sub="Approved items the Chrome run posts from the logged-in browser. Claim one, post it exactly as shown, then mark it posted with its link, or failed."
+      right={
+        <button type="button" className={btn} onClick={reload}>
+          Refresh ready list
+        </button>
+      }
+    >
+      {killed && <ErrorLine text="The kill switch is on: nothing can be claimed." />}
+      {all.length === 0 ? (
+        <Empty>Nothing ready to post.</Empty>
+      ) : (
+        <div className="flex flex-col gap-3">
+          {all.map((i) => (
+            <BrowserCard key={i.id} item={i} initial={saved[i.id] ?? null} now={now} />
+          ))}
+        </div>
+      )}
+    </Section>
+  );
+}
+
+function NewDraft({ onCreated }: { onCreated: () => void }) {
+  const platforms = Object.keys(DRAFT_KINDS);
+  const [platform, setPlatform] = useState(platforms[0] as string);
+  const kinds = Object.keys(DRAFT_KINDS[platform] ?? {});
+  const [kind, setKind] = useState(kinds[0] as string);
+  const [values, setValues] = useState<Record<string, string>>({});
+  const [rationale, setRationale] = useState('');
+  const [campaign, setCampaign] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+  const fields = DRAFT_KINDS[platform]?.[kind] ?? [];
+  return (
+    <form
+      aria-label="New draft"
+      className="flex flex-col gap-3"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        setError(null);
+        setNote(null);
+        const r = draftInput(kind, values, rationale, campaign);
+        if ('problems' in r) {
+          setError(r.problems.join('; '));
+          return;
+        }
+        setBusy(true);
+        try {
+          const made = await createDraft(r.input);
+          setNote(
+            `Draft ${made.item_id} queued: ${made.lane} lane, ${made.status}${made.reason ? ` (${made.reason})` : ''}.`,
+          );
+          setValues({});
+          setRationale('');
+          setCampaign('');
+          onCreated();
+        } catch (err) {
+          setError(failText(err));
+        } finally {
+          setBusy(false);
+        }
+      }}
+    >
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label className="flex flex-col gap-1 text-[13px]">
+          Draft platform
+          <select
+            className={field}
+            value={platform}
+            onChange={(e) => {
+              setPlatform(e.target.value);
+              setKind(Object.keys(DRAFT_KINDS[e.target.value] ?? {})[0] as string);
+              setValues({});
+            }}
+          >
+            {platforms.map((p) => (
+              <option key={p} value={p}>
+                {PLATFORM_NAMES[p] ?? p}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="flex flex-col gap-1 text-[13px]">
+          Draft kind
+          <select
+            className={field}
+            value={kind}
+            onChange={(e) => {
+              setKind(e.target.value);
+              setValues({});
+            }}
+          >
+            {kinds.map((k) => (
+              <option key={k} value={k}>
+                {kindLabel(k)}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      {fields.map((f) => {
+        const v = values[f.key] ?? (f.type === 'select' ? (f.options?.[0] ?? '') : '');
+        const set = (x: string) => setValues({ ...values, [f.key]: x });
+        const name = `${f.label}${f.optional ? ' (optional)' : ''}${f.type === 'datetime' ? ' (UTC)' : ''}`;
+        return (
+          // The control is one of three elements, chosen below.
+          // biome-ignore lint/a11y/noLabelWithoutControl: see above
+          <label key={`${kind}-${f.key}`} className="flex flex-col gap-1 text-[13px]">
+            {name}
+            {f.type === 'textarea' ? (
+              <textarea
+                className={field}
+                rows={f.key === 'body' || f.key === 'posts' ? 8 : 4}
+                value={v}
+                onChange={(e) => set(e.target.value)}
+              />
+            ) : f.type === 'select' ? (
+              <select className={field} value={v} onChange={(e) => set(e.target.value)}>
+                {(f.options ?? []).map((o) => (
+                  <option key={o} value={o}>
+                    {o}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <input
+                type={f.type === 'datetime' ? 'datetime-local' : f.type === 'url' ? 'url' : 'text'}
+                className={field}
+                value={v}
+                onChange={(e) => set(e.target.value)}
+              />
+            )}
+          </label>
+        );
+      })}
+      <label className="flex flex-col gap-1 text-[13px]">
+        Why (rationale)
+        <textarea
+          className={field}
+          rows={2}
+          maxLength={1000}
+          value={rationale}
+          onChange={(e) => setRationale(e.target.value)}
+        />
+      </label>
+      <label className="flex flex-col gap-1 text-[13px]">
+        Campaign code (optional, e.g. x-daily-41)
+        <input
+          type="text"
+          className={field}
+          value={campaign}
+          onChange={(e) => setCampaign(e.target.value)}
+        />
+      </label>
+      <ErrorLine text={error} />
+      <NoteLine text={note} />
+      <div>
+        <button type="submit" className={primary} disabled={busy}>
+          Queue draft
+        </button>
+      </div>
+    </form>
+  );
+}
+
+/** Sent emails: the run marks a creator's reply (or opt-out) after reading the inbox. */
+function EmailReplies({ items }: { items: QueueItemView[] }) {
+  const emails = items.filter(
+    (i) => i.platform === 'email' && typeof i.payload?.contact_id === 'string',
+  );
+  const [done, setDone] = useState<Record<string, string>>({});
+  const [error, setError] = useState<string | null>(null);
+  if (emails.length === 0) return <Empty>No sent emails to follow.</Empty>;
+  const mark = async (contactId: string, optOut: boolean) => {
+    setError(null);
+    try {
+      const r = await markReplied(contactId, optOut);
+      setDone({
+        ...done,
+        [contactId]: r.contact?.status ?? (optOut ? 'do_not_contact' : 'replied'),
+      });
+    } catch (e) {
+      setError(failText(e));
+    }
+  };
+  return (
+    <div className="flex flex-col gap-2">
+      <ErrorLine text={error} />
+      {emails.map((i) => {
+        const cid = i.payload.contact_id as string;
+        return (
+          <div
+            key={i.id}
+            // A labelled row of buttons, not form fields, so no <fieldset>.
+            // biome-ignore lint/a11y/useSemanticElements: see above
+            role="group"
+            aria-label={`Email to ${i.target_label}`}
+            className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--rule)] py-2 last:border-b-0"
+          >
+            <span className="text-[14px]">
+              <b>{i.target_label}</b>
+              <span className="text-[var(--muted)]"> · sent {shortDate(i.sent_at ?? '')}</span>
+            </span>
+            {done[cid] ? (
+              <output className="text-[13px] font-semibold">
+                {done[cid] === 'do_not_contact'
+                  ? 'Opted out: never emailed again'
+                  : 'Marked replied'}
+              </output>
+            ) : (
+              <span className="flex flex-wrap gap-2">
+                <button type="button" className={btn} onClick={() => mark(cid, false)}>
+                  Mark replied
+                </button>
+                <button type="button" className={btn} onClick={() => mark(cid, true)}>
+                  Mark replied: opted out
+                </button>
+              </span>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 export function MarketingPage() {
   const [summary, setSummary] = useState<MarketingSummary | null>(null);
   const [off, setOff] = useState(false);
@@ -641,6 +1184,8 @@ export function MarketingPage() {
   const [needs, setNeeds] = useState<QueueItemView[] | null>(null);
   const [sent, setSent] = useState<QueueItemView[] | null>(null);
   const [contacts, setContacts] = useState<Contact[] | null>(null);
+  const [ready, setReady] = useState<{ killed: boolean; items: BrowserItem[] } | null>(null);
+  const [claimed, setClaimed] = useState<QueueItemView[]>([]);
   const [killBusy, setKillBusy] = useState(false);
   const [now, setNow] = useState(() => Date.now());
 
@@ -672,6 +1217,16 @@ export function MarketingPage() {
       | PromiseRejectedResult
       | undefined;
     if (failed) setError(failText(failed.reason));
+    // The browser run's items (H1.3), and those claimed now (best effort: older Workers may
+    // not list 'sending').
+    const [b, k] = await Promise.allSettled([getClaimable(), getQueue('sending')]);
+    if (b.status === 'fulfilled') setReady(b.value);
+    else setError(failText(b.reason));
+    setClaimed(
+      k.status === 'fulfilled'
+        ? k.value.filter((i) => (i.executor ?? 'browser') === 'browser')
+        : [],
+    );
   }, []);
   useEffect(() => {
     load();
@@ -782,6 +1337,23 @@ export function MarketingPage() {
             />
           </Section>
           {pending ? <Queue items={pending} now={now} reload={load} /> : <Loading />}
+          {ready ? (
+            <BrowserQueue
+              ready={ready.items}
+              claimed={claimed}
+              killed={ready.killed}
+              now={now}
+              reload={load}
+            />
+          ) : (
+            <Loading />
+          )}
+          <Section
+            title="New draft"
+            sub="Queue a draft for approval (the browser run uses this for tomorrow’s drafts). The marketing Worker runs every check and may refuse it."
+          >
+            <NewDraft onCreated={load} />
+          </Section>
           <Section
             title="Needs you"
             sub="Things only you can send: a Reddit fallback, a modmail, a Discord, TikTok or Instagram message. Send it, then mark it sent with its link."
@@ -821,6 +1393,12 @@ export function MarketingPage() {
                 ])}
               />
             )}
+          </Section>
+          <Section
+            title="Email replies"
+            sub="After reading the inbox, mark a creator who replied (or asked not to be emailed)."
+          >
+            {sent ? <EmailReplies items={sent} /> : <Loading />}
           </Section>
           <Section title="Settings">
             <SettingsForm onSaved={load} />

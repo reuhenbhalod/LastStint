@@ -9,7 +9,7 @@ import { fakeAdmin, nextDialog, openTab, signIn } from './adminApi.js';
 
 const section = (page: Page, title: string) =>
   page.locator('section', { has: page.getByRole('heading', { name: title, exact: true }) });
-const card = (page: Page, name: string) => page.getByRole('article', { name });
+const card = (page: Page, name: string) => page.getByRole('article', { name, exact: true });
 const noSideScroll = (page: Page) =>
   page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 
@@ -68,23 +68,41 @@ test('the tab: header, tiles, caps and the queue newest first', async ({ page })
   );
 });
 
-test('approve sends; a capped one says blocked; the log records it', async ({ page }) => {
-  const api = await fakeAdmin(page);
+test('approve: a browser item becomes ready to claim; an API one sends or is blocked', async ({
+  page,
+}) => {
+  const api = await fakeAdmin(page, (s) => {
+    const dm = s.marketing.items.find((i) => i.id === 'q-dm');
+    if (dm) dm.executor = 'api';
+    const email = s.marketing.items.find((i) => i.id === 'q-email');
+    if (email) email.executor = 'api';
+  });
   await signIn(page);
   await open(page);
   const post = card(page, 'X post to @LastStint');
   await post.getByRole('button', { name: 'Approve', exact: true }).click();
-  await expect(post.getByRole('status')).toContainText('Sent');
-  await expect(post.getByRole('link', { name: 'Open what was sent' })).toHaveAttribute(
-    'href',
-    'https://x.com/LastStint/status/99',
+  await expect(post.getByRole('status')).toHaveText(
+    'Approved: ready for the browser run (Ready to post, below)',
   );
   expect(api.last('POST', '/api/admin/marketing/queue/q-x/approve')).toEqual({});
+
+  const email = card(page, 'Email to Ann Creates');
+  await email.getByRole('button', { name: 'Approve', exact: true }).click();
+  await expect(email.getByRole('status')).toHaveText('Sent (dry run: nothing posted)');
 
   const dm = card(page, 'X first DM to @f1fan');
   await dm.getByRole('button', { name: 'Approve', exact: true }).click();
   await expect(dm.getByRole('status')).toHaveText('Blocked: cap-reached');
   expect(api.state.log.entries[0]?.action).toBe('marketing');
+
+  // On the next load the approved post is in the browser run's list.
+  await page.getByRole('button', { name: 'Refresh ready list' }).click();
+  await expect(
+    section(page, 'Ready to post (browser run)').getByRole('article', {
+      name: 'X post to @LastStint',
+      exact: true,
+    }),
+  ).toBeVisible();
 });
 
 test('edit, then approve edited; a refused edit shows its reasons; cancel', async ({ page }) => {
@@ -101,7 +119,9 @@ test('edit, then approve edited; a refused edit shows its reasons; cancel', asyn
   await expect(reddit).toContainText('a link to another site');
   await reddit.getByLabel('Body').fill('Hi all, feedback welcome.');
   await reddit.getByRole('button', { name: 'Approve edited' }).click();
-  await expect(reddit.getByRole('status')).toHaveText('Sent (dry run: nothing posted)');
+  await expect(reddit.getByRole('status')).toHaveText(
+    'Approved: ready for the browser run (Ready to post, below)',
+  );
   expect(api.last('POST', '/api/admin/marketing/queue/q-reddit/approve')).toEqual({
     payload: { title: 'A daily F1 strategy game I made', body: 'Hi all, feedback welcome.' },
   });
@@ -187,9 +207,9 @@ test('sent this week, settings (caps lower only) and a contact’s email', async
   await signIn(page);
   await open(page);
   const sent = section(page, 'Sent (7 days)');
-  await expect(sent.locator('tbody tr')).toHaveCount(1);
+  await expect(sent.locator('tbody tr')).toHaveCount(2);
   await expect(sent.getByText('likes 4 · replies 1')).toBeVisible();
-  await expect(sent.getByRole('link', { name: 'Open' })).toBeVisible();
+  await expect(sent.getByRole('link', { name: 'Open', exact: true })).toBeVisible();
 
   const settings = section(page, 'Settings');
   const save = settings.getByRole('button', { name: 'Save settings' });
@@ -246,4 +266,247 @@ test('phone width: no sideways scroll', async ({ page }) => {
   await open(page);
   await page.waitForLoadState('networkidle');
   expect(await noSideScroll(page)).toBeLessThanOrEqual(0);
+});
+
+// ---- The browser run (Amendment H1) ---------------------------------------------------------
+
+const ready = (page: Page) => section(page, 'Ready to post (browser run)');
+
+test('browser run: claim shows the exact text and link, then mark posted', async ({ page }) => {
+  const api = await fakeAdmin(page);
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await signIn(page);
+  await open(page);
+  const item = ready(page).getByRole('article', { name: 'X post to @LastStint (results)' });
+  await expect(item.getByRole('status', { name: 'State' })).toHaveText('Ready to claim');
+  await expect(item).toContainText('3 left in today’s cap');
+  await item.getByRole('button', { name: 'Claim' }).click();
+  await expect(item.getByRole('status', { name: 'State' })).toHaveText('Claimed');
+  await expect(item.getByText('Lease ends 12:15 UTC (in 15 min)')).toBeVisible();
+  await expect(item.getByRole('link', { name: 'Open the page to post' })).toHaveAttribute(
+    'href',
+    'https://x.com/compose/post',
+  );
+  await expect(item.getByLabel('Text', { exact: true })).toHaveValue(
+    'Can you beat the real call today? laststint.com/?c=x-daily-41',
+  );
+  await item.getByRole('button', { name: 'Copy text' }).click();
+  await expect(item.getByText(/Copied\.|Couldn’t copy/)).toBeVisible();
+  await expect(item.getByText('Post as @LastStint.')).toBeVisible();
+
+  // An http link is refused here; an https one is recorded.
+  await item.getByLabel('Posted URL').fill('http://x.com/a');
+  await item.getByRole('button', { name: 'Mark posted' }).click();
+  await expect(item.getByText('The posted URL must be an https:// link.')).toBeVisible();
+  await item.getByLabel('Posted URL').fill('https://x.com/LastStint/status/123');
+  await item.getByRole('button', { name: 'Mark posted' }).click();
+  await expect(item.getByRole('status', { name: 'State' })).toHaveText('Posted');
+  await expect(item.getByRole('link', { name: 'Open what was posted' })).toBeVisible();
+  expect(api.last('POST', '/api/admin/marketing/browser/items/q-ready-x/posted')).toEqual({
+    lease_id: 'lease-q-ready-x',
+    url: 'https://x.com/LastStint/status/123',
+  });
+});
+
+test('browser run: mark failed (not sure it posted), and release', async ({ page }) => {
+  const api = await fakeAdmin(page);
+  await signIn(page);
+  await open(page);
+  const email = ready(page).getByRole('article', { name: 'Email to Cy Racing' });
+  await email.getByRole('button', { name: 'Claim' }).click();
+  await expect(email.getByLabel('To', { exact: true })).toHaveValue('cy@creator.test');
+  await expect(email.getByLabel('Subject', { exact: true })).toHaveValue('A strategy game');
+  await expect(email.getByLabel('Body', { exact: true })).toHaveValue('Hi Cy,\n\n1 Pit Lane');
+  // Each field is copied on its own (the run pastes them into Gmail one by one).
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  for (const f of ['To', 'Subject', 'Body']) {
+    await email.getByLabel(f, { exact: true }).click();
+    await email.getByRole('button', { name: `Copy ${f.toLowerCase()}` }).click();
+  }
+  await expect(email.getByText(/Copied\.|Couldn’t copy/)).toHaveCount(3);
+  await email.getByRole('button', { name: 'Mark failed' }).click();
+  await expect(email.getByText('Say what went wrong first.')).toBeVisible();
+  await email.getByLabel('Failure reason').fill('Gmail froze after Send');
+  await email.getByRole('button', { name: 'Mark failed' }).click();
+  await expect(email.getByRole('status', { name: 'State' })).toHaveText('Needs you');
+  expect(api.last('POST', '/api/admin/marketing/browser/items/q-ready-email/failed')).toEqual({
+    lease_id: 'lease-q-ready-email',
+    reason: 'Gmail froze after Send',
+    landed: 'unknown',
+  });
+
+  const post = ready(page).getByRole('article', { name: 'X post to @LastStint (results)' });
+  await post.getByRole('button', { name: 'Claim' }).click();
+  await post.getByLabel('Did anything get published?').selectOption('no');
+  await post.getByRole('button', { name: 'Release (nothing was tried)' }).click();
+  await expect(post.getByRole('status', { name: 'State' })).toHaveText('Ready to claim');
+  expect(api.last('POST', '/api/admin/marketing/browser/items/q-ready-x/release')).toEqual({
+    lease_id: 'lease-q-ready-x',
+    reason: 'stopped before posting',
+  });
+  // The item claimed elsewhere shows its lease, with no buttons.
+  const other = ready(page).getByRole('article', {
+    name: 'Reddit comment to r/F1Technical thread',
+  });
+  await expect(other.getByRole('status', { name: 'State' })).toHaveText('Claimed');
+  await expect(other).toContainText('Lease ends 12:10 UTC');
+  await expect(other).toContainText('by browser:other@example.com');
+  await expect(other.getByRole('button')).toHaveCount(0);
+});
+
+test('browser run: a full cap and a failed-but-not-posted', async ({ page }) => {
+  const api = await fakeAdmin(page, (s) => {
+    s.marketing.capFull = ['q-ready-email'];
+  });
+  await signIn(page);
+  await open(page);
+  const email = ready(page).getByRole('article', { name: 'Email to Cy Racing' });
+  await email.getByRole('button', { name: 'Claim' }).click();
+  await expect(email.getByText('today’s cap is full (429)')).toBeVisible();
+  const post = ready(page).getByRole('article', { name: 'X post to @LastStint (results)' });
+  await post.getByRole('button', { name: 'Claim' }).click();
+  await post.getByLabel('Failure reason').fill('Composer showed an error');
+  await post.getByLabel('Did anything get published?').selectOption('no');
+  await post.getByRole('button', { name: 'Mark failed' }).click();
+  await expect(post.getByRole('status', { name: 'State' })).toHaveText('Ready to claim');
+  expect(api.last('POST', '/api/admin/marketing/browser/items/q-ready-x/failed')).toMatchObject({
+    landed: 'no',
+  });
+});
+
+test('the kill switch empties the ready list', async ({ page }) => {
+  await fakeAdmin(page, (s) => {
+    s.marketing.summary.killSwitch = true;
+  });
+  await signIn(page);
+  await openTab(page, '/admin/marketing');
+  await expect(
+    ready(page).getByText('The kill switch is on: nothing can be claimed.'),
+  ).toBeVisible();
+  await expect(ready(page).getByRole('button', { name: 'Claim' })).toHaveCount(0);
+});
+
+test('new draft: kinds per platform, problems first, then queued', async ({ page }) => {
+  const api = await fakeAdmin(page);
+  await signIn(page);
+  await open(page);
+  const form = page.getByRole('form', { name: 'New draft' });
+  await form.getByLabel('Draft platform').selectOption('reddit');
+  await form.getByLabel('Draft kind').selectOption('reddit_comment');
+  await form.getByRole('button', { name: 'Queue draft' }).click();
+  await expect(form.getByText(/Thread URL is needed/)).toBeVisible();
+  await form.getByLabel('Thread URL').fill('https://www.reddit.com/r/F1Technical/comments/abc/x');
+  await form.getByLabel('Thread title').fill('Undercut vs overcut');
+  await form.getByLabel('Subreddit (no r/)').fill('F1Technical');
+  await form.getByLabel('Thread posted at (UTC)').fill('2026-11-11T09:00');
+  await form
+    .getByLabel('Text', { exact: true })
+    .fill('The undercut works when the tyre delta is big.');
+  await form.getByLabel('Rules read at (UTC)').fill('2026-11-11T11:55');
+  await form.getByLabel('Why (rationale)').fill('A strategy question we can answer.');
+  await form.getByLabel('Campaign code (optional, e.g. x-daily-41)').fill('rd-f1technical-1111');
+  await form.getByRole('button', { name: 'Queue draft' }).click();
+  await expect(form.getByText(/Draft q-new-\d+ queued: approve lane, pending\./)).toBeVisible();
+  expect(api.last('POST', '/api/admin/marketing/browser/drafts')).toEqual({
+    kind: 'reddit_comment',
+    thread_url: 'https://www.reddit.com/r/F1Technical/comments/abc/x',
+    thread_title: 'Undercut vs overcut',
+    sub: 'F1Technical',
+    thread_created_at: '2026-11-11T09:00:00.000Z',
+    text: 'The undercut works when the tyre delta is big.',
+    rules_checked_at: '2026-11-11T11:55:00.000Z',
+    rationale: 'A strategy question we can answer.',
+    campaign: 'rd-f1technical-1111',
+  });
+
+  // An X post the Worker refuses shows its reasons.
+  await form.getByLabel('Draft platform').selectOption('x');
+  await form.getByLabel('Draft kind').selectOption('x_post');
+  await form.getByLabel('Text', { exact: true }).fill('Thanks @someone');
+  await form.getByLabel('Slot').selectOption('news');
+  await form.getByLabel('Why (rationale)').fill('News.');
+  await form.getByRole('button', { name: 'Queue draft' }).click();
+  await expect(form.getByText('mentions-other-account')).toBeVisible();
+});
+
+test('email replies: mark replied, and opted out', async ({ page }) => {
+  const api = await fakeAdmin(page, (s) => {
+    s.marketing.items.push({
+      ...(s.marketing.items.find((i) => i.id === 'q-sent-email') as never),
+      id: 'q-sent-email-2',
+      target_label: 'Eve Laps',
+      payload: { contact_id: 'c5', subject: 'Hi', body: 'Hi Eve,' },
+    });
+  });
+  await signIn(page);
+  await open(page);
+  const replies = section(page, 'Email replies');
+  const dee = replies.getByRole('group', { name: 'Email to Dee Pits' });
+  await dee.getByRole('button', { name: 'Mark replied', exact: true }).click();
+  await expect(dee.getByText('Marked replied')).toBeVisible();
+  const eve = replies.getByRole('group', { name: 'Email to Eve Laps' });
+  await eve.getByRole('button', { name: 'Mark replied: opted out' }).click();
+  await expect(eve.getByText('Opted out: never emailed again')).toBeVisible();
+  expect(api.state.marketing.replied).toEqual([
+    { id: 'c3', opt_out: false },
+    { id: 'c5', opt_out: true },
+  ]);
+});
+
+test('every link out opens in a new tab; every cap can be lowered', async ({ page }) => {
+  await fakeAdmin(page);
+  await signIn(page);
+  await open(page);
+  const popup = async (link: ReturnType<Page['getByRole']>, href: string) => {
+    await expect(link).toHaveAttribute('href', href);
+    await expect(link).toHaveAttribute('target', '_blank');
+    const [tab] = await Promise.all([page.waitForEvent('popup'), link.click()]);
+    await tab.close();
+  };
+  await popup(
+    card(page, 'X first DM to @f1fan').getByRole('link', { name: '@f1fan' }),
+    'https://x.com/f1fan',
+  );
+  await popup(
+    card(page, 'Email to Ann Creates').getByRole('link', { name: 'Ann Creates' }),
+    'https://www.youtube.com/@anncreates',
+  );
+  await popup(
+    card(page, 'Reddit post to r/formulaone').getByRole('link', { name: 'r/formulaone' }),
+    'https://www.reddit.com/r/formulaone',
+  );
+  await popup(
+    section(page, 'Contacts needing an email').getByRole('link', { name: 'Bo Laps' }),
+    'https://www.youtube.com/@bolaps',
+  );
+  await popup(
+    section(page, 'Sent (7 days)').getByRole('link', { name: 'Open', exact: true }),
+    'https://x.com/LastStint/status/1',
+  );
+  await popup(
+    section(page, 'Needs you')
+      .getByRole('article', { name: 'Reddit post to r/F1Game' })
+      .getByRole('link', { name: 'Open the prefilled page' }),
+    'https://www.reddit.com/r/F1Game/submit?title=Hi',
+  );
+  const post = section(page, 'Ready to post (browser run)').getByRole('article', {
+    name: 'X post to @LastStint (results)',
+  });
+  await post.getByRole('button', { name: 'Claim' }).click();
+  await popup(
+    post.getByRole('link', { name: 'Open the page to post' }),
+    'https://x.com/compose/post',
+  );
+
+  // Caps: each can be lowered, none raised past its default.
+  const settings = section(page, 'Settings');
+  for (const [name, to] of [
+    ['Lower X first DMs', '3'],
+    ['Lower Reddit posts', '0'],
+  ] as const) {
+    await settings.getByLabel(name).fill(to);
+    await expect(settings.getByLabel(name)).toHaveValue(to);
+  }
+  await settings.getByLabel('Lower Reddit posts').fill('9');
+  await expect(settings.getByLabel('Lower Reddit posts')).toHaveValue('1');
 });

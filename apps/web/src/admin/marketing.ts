@@ -83,6 +83,54 @@ export interface QueueItemView {
   targetInfo?: TargetInfo | null;
   /** The latest metrics snapshot of a sent item. */
   latest_stats?: Record<string, unknown> | null;
+  /** Who carries it out (Amendment H1.1): the Chrome run, the platform API, or you. */
+  executor?: Executor;
+  /** A claimed (sending) browser item's lease (H1.2). */
+  lease_expires_at?: string | null;
+  claimed_by?: string | null;
+  attempts?: number;
+  next_attempt_at?: string | null;
+}
+
+export type Executor = 'browser' | 'api' | 'manual';
+
+/** An item as the browser run sees it (H1.3 BrowserItem). */
+export interface BrowserItem {
+  id: string;
+  kind: string;
+  platform: Platform;
+  executor: Executor;
+  status: QueueStatus;
+  target_label: string;
+  target_url: string | null;
+  payload: Record<string, unknown>;
+  rationale: string;
+  risk_note: string | null;
+  expires_at: string;
+  attempts: number;
+  capRemaining: number;
+}
+
+/** What to do on the site, worked out by the Worker (H1.3 BrowserTask). */
+export interface BrowserTask {
+  site: 'x' | 'reddit' | 'gmail';
+  action: string;
+  open_url: string;
+  fields: Partial<
+    Record<
+      'text' | 'title' | 'body' | 'url' | 'flair_hint' | 'to' | 'subject' | 'thread_url',
+      string
+    >
+  > & { posts?: string[] };
+  media?: Array<{ key: string; url: string }>;
+  notes: string[];
+}
+
+export interface Claim {
+  item: BrowserItem;
+  lease_id: string;
+  lease_expires_at: string;
+  task: BrowserTask;
 }
 
 export interface Contact {
@@ -140,9 +188,15 @@ export async function marketingCall<T>(path: string, body?: unknown, method?: st
   let detail: string | undefined;
   let reasons: string[] = [];
   try {
-    const err = (await res.json()) as { error?: string; detail?: string; reasons?: unknown };
+    const err = (await res.json()) as {
+      error?: string;
+      detail?: string;
+      message?: string;
+      reasons?: unknown;
+    };
     code = err.error ?? code;
-    detail = err.detail;
+    // The marketing Worker's errors carry `message` (H1.3); the game's own carry `detail`.
+    detail = err.detail ?? err.message;
     if (Array.isArray(err.reasons)) reasons = err.reasons.map(String);
   } catch {
     // not JSON
@@ -191,6 +245,246 @@ export const getContacts = async () =>
 export const saveContactEmail = (id: string, email: string) =>
   marketingCall<unknown>(`/contacts/${encodeURIComponent(id)}`, { email }, 'PATCH');
 
+// ---- The browser run (Amendment H1.3) ----------------------------------------------------
+
+const item = (id: string) => `/browser/items/${encodeURIComponent(id)}`;
+
+export const getClaimable = async () => {
+  const r = await marketingCall<{ killed?: boolean; items?: BrowserItem[] }>('/browser/claimable');
+  return { killed: !!r?.killed, items: r?.items ?? [] };
+};
+export const claimItem = (id: string) => marketingCall<Claim>(`${item(id)}/claim`, {});
+export const markPosted = (id: string, leaseId: string, url: string) =>
+  marketingCall<{ item: BrowserItem }>(`${item(id)}/posted`, { lease_id: leaseId, url });
+export const markFailed = (id: string, leaseId: string, reason: string, landed: 'no' | 'unknown') =>
+  marketingCall<{ item: BrowserItem }>(`${item(id)}/failed`, { lease_id: leaseId, reason, landed });
+export const releaseItem = (id: string, leaseId: string, reason: string) =>
+  marketingCall<{ item: BrowserItem }>(`${item(id)}/release`, { lease_id: leaseId, reason });
+export const createDraft = (input: Record<string, unknown>) =>
+  marketingCall<{
+    item_id: string;
+    lane: string;
+    status: string;
+    executor: string;
+    reason?: string;
+  }>('/browser/drafts', input);
+export const markReplied = (contactId: string, optOut: boolean, note?: string) =>
+  marketingCall<{ contact: Contact }>(`/contacts/${encodeURIComponent(contactId)}/replied`, {
+    opt_out: optOut,
+    ...(note ? { note } : {}),
+  });
+
+/** A claim kept for this tab, so a reload still has its lease_id (posted, failed, release). */
+const CLAIM_KEY = 'laststint:marketing-claims';
+
+export function savedClaims(): Record<string, Claim> {
+  try {
+    const raw = sessionStorage.getItem(CLAIM_KEY);
+    const o = raw ? (JSON.parse(raw) as Record<string, Claim>) : {};
+    return o && typeof o === 'object' ? o : {};
+  } catch {
+    return {};
+  }
+}
+
+export function keepClaim(id: string, claim: Claim | null): void {
+  try {
+    const all = savedClaims();
+    if (claim) all[id] = claim;
+    else delete all[id];
+    sessionStorage.setItem(CLAIM_KEY, JSON.stringify(all));
+  } catch {
+    // storage blocked: the claim lives for this page only
+  }
+}
+
+/** The lease line: "Lease ends 12:15 UTC (in 14 min)", or "Lease expired". */
+export function leaseText(expiresAt: string | null | undefined, now: number): string {
+  if (!expiresAt) return '';
+  const t = Date.parse(expiresAt);
+  if (Number.isNaN(t)) return '';
+  if (t <= now) return 'Lease expired: check the site before doing anything';
+  const hhmm = new Date(t).toISOString().slice(11, 16);
+  return `Lease ends ${hhmm} UTC (in ${Math.ceil((t - now) / 60_000)} min)`;
+}
+
+/** A browser item's state for its card: waiting to claim, claimed, posted or failed. */
+export function browserState(status: QueueStatus): string {
+  switch (status) {
+    case 'approved':
+      return 'Ready to claim';
+    case 'sending':
+      return 'Claimed';
+    case 'sent':
+      return 'Posted';
+    case 'failed':
+      return 'Failed';
+    case 'needs_owner':
+      return 'Needs you';
+    default:
+      return status;
+  }
+}
+
+/** The task's fields worth copying, in order, with labels (a thread's posts one by one). */
+export function taskFields(t: BrowserTask): Array<{ key: string; label: string; value: string }> {
+  const labels: Record<string, string> = {
+    to: 'To',
+    subject: 'Subject',
+    title: 'Title',
+    url: 'Link',
+    thread_url: 'Thread',
+    flair_hint: 'Flair',
+    text: 'Text',
+    body: 'Body',
+  };
+  const out: Array<{ key: string; label: string; value: string }> = [];
+  for (const k of ['to', 'subject', 'title', 'url', 'thread_url', 'flair_hint', 'text', 'body']) {
+    const v = (t.fields as Record<string, unknown>)[k];
+    if (typeof v === 'string' && v) out.push({ key: k, label: labels[k] as string, value: v });
+  }
+  (t.fields.posts ?? []).forEach((p, i) =>
+    out.push({ key: `post-${i + 1}`, label: `Post ${i + 1}`, value: String(p) }),
+  );
+  return out;
+}
+
+// ---- New draft (H1.3 DraftInput) ------------------------------------------------------------
+
+export type DraftField = {
+  key: string;
+  label: string;
+  type: 'text' | 'textarea' | 'url' | 'datetime' | 'select';
+  options?: string[];
+  optional?: boolean;
+};
+
+const X_REPLY: DraftField[] = [
+  { key: 'tweet_url', label: 'Post URL', type: 'url' },
+  { key: 'author_username', label: 'Author username (no @)', type: 'text' },
+  { key: 'original_text', label: 'Their post’s text', type: 'textarea' },
+  { key: 'text', label: 'Text', type: 'textarea' },
+];
+
+/** The kinds a new draft can be, per platform, and each kind's fields (H1.3). */
+export const DRAFT_KINDS: Record<string, Record<string, DraftField[]>> = {
+  x: {
+    x_post: [
+      { key: 'text', label: 'Text', type: 'textarea' },
+      {
+        key: 'slot',
+        label: 'Slot',
+        type: 'select',
+        options: ['daily_prompt', 'daily_results', 'weekly', 'explainer', 'news'],
+      },
+    ],
+    x_thread: [
+      {
+        key: 'posts',
+        label: 'Posts (2 to 5, one per block, split by a line ---)',
+        type: 'textarea',
+      },
+    ],
+    x_reply_mention: X_REPLY,
+    x_reply_other: X_REPLY,
+    x_quote: X_REPLY,
+    x_dm_first: [
+      { key: 'username', label: 'Username (no @)', type: 'text' },
+      { key: 'text', label: 'Text', type: 'textarea' },
+    ],
+    x_dm_followup: [
+      { key: 'username', label: 'Username (no @)', type: 'text' },
+      { key: 'text', label: 'Text', type: 'textarea' },
+    ],
+  },
+  reddit: {
+    reddit_post: [
+      { key: 'sub', label: 'Subreddit (no r/)', type: 'text' },
+      { key: 'post_kind', label: 'Post kind', type: 'select', options: ['self', 'link'] },
+      { key: 'title', label: 'Title', type: 'text' },
+      { key: 'body', label: 'Body', type: 'textarea', optional: true },
+      { key: 'url', label: 'Link URL', type: 'url', optional: true },
+      { key: 'flair_hint', label: 'Flair', type: 'text', optional: true },
+      { key: 'rules_checked_at', label: 'Rules read at', type: 'datetime' },
+    ],
+    reddit_comment: [
+      { key: 'thread_url', label: 'Thread URL', type: 'url' },
+      { key: 'thread_title', label: 'Thread title', type: 'text' },
+      { key: 'sub', label: 'Subreddit (no r/)', type: 'text' },
+      { key: 'thread_created_at', label: 'Thread posted at', type: 'datetime' },
+      { key: 'text', label: 'Text', type: 'textarea' },
+      { key: 'rules_checked_at', label: 'Rules read at', type: 'datetime' },
+    ],
+  },
+  email: {
+    email_new: [
+      { key: 'contact_id', label: 'Contact ID', type: 'text' },
+      { key: 'subject', label: 'Subject', type: 'text' },
+      { key: 'body', label: 'Body', type: 'textarea' },
+      { key: 'video_ref', label: 'Video it mentions (URL)', type: 'url', optional: true },
+    ],
+    email_followup: [
+      { key: 'contact_id', label: 'Contact ID', type: 'text' },
+      { key: 'subject', label: 'Subject', type: 'text' },
+      { key: 'body', label: 'Body', type: 'textarea' },
+    ],
+  },
+};
+
+/** The campaign code rule (track.ts, the Worker's events.ts). */
+const CAMPAIGN_RE = /^(x|rd|em|dc|pr|tt|ig)-[a-z0-9]+(-[a-z0-9]+)*$/;
+
+/**
+ * The create-draft body from the form, or the problems to fix first. Datetimes from a
+ * datetime-local field are read as UTC; a thread's posts are split on lines of ---.
+ */
+export function draftInput(
+  kind: string,
+  values: Record<string, string>,
+  rationale: string,
+  campaign: string,
+): { input: Record<string, unknown> } | { problems: string[] } {
+  const fields = Object.values(DRAFT_KINDS).find((k) => k[kind])?.[kind];
+  if (!fields) return { problems: [`unknown kind ${kind}`] };
+  const problems: string[] = [];
+  const input: Record<string, unknown> = { kind };
+  for (const f of fields) {
+    // A select shows its first option until changed: that's its value.
+    const v = (values[f.key] ?? (f.type === 'select' ? (f.options?.[0] ?? '') : '')).trim();
+    if (!v) {
+      if (!f.optional) problems.push(`${f.label} is needed`);
+      continue;
+    }
+    if (f.key === 'posts') {
+      const posts = v
+        .split(/\n\s*---\s*\n/)
+        .map((p) => p.trim())
+        .filter(Boolean);
+      if (posts.length < 2 || posts.length > 5) problems.push('A thread has 2 to 5 posts');
+      input.posts = posts;
+    } else if (f.type === 'datetime') {
+      const t = Date.parse(/Z$|[+-]\d\d:\d\d$/.test(v) ? v : `${v}Z`);
+      if (Number.isNaN(t)) problems.push(`${f.label} isn’t a date and time`);
+      else input[f.key] = new Date(t).toISOString();
+    } else if (f.type === 'url' && !isHttpsUrl(v)) {
+      problems.push(`${f.label} must be an https:// link`);
+    } else {
+      input[f.key] = f.key === 'username' || f.key === 'author_username' ? v.replace(/^@/, '') : v;
+    }
+  }
+  if (!rationale.trim()) problems.push('Why (rationale) is needed');
+  else if (rationale.length > 1000) problems.push('Why is at most 1,000 characters');
+  input.rationale = rationale.trim();
+  const c = campaign.trim();
+  if (c) {
+    if (c.length > 40 || !CAMPAIGN_RE.test(c)) problems.push('The campaign code isn’t valid');
+    // VERIFY: H1.3's DraftInput lists no campaign field; the Worker may ignore it. The code
+    // still counts when it's in the text's link (?c=).
+    else input.campaign = c;
+  }
+  return problems.length ? { problems } : { input };
+}
+
 // ---- Helpers -------------------------------------------------------------------------------
 
 const KINDS: Record<string, string> = {
@@ -201,6 +495,7 @@ const KINDS: Record<string, string> = {
   x_quote: 'X quote',
   x_dm_reply: 'X DM reply',
   x_dm_first: 'X first DM',
+  x_dm_followup: 'X DM follow-up',
   reddit_post: 'Reddit post',
   reddit_comment: 'Reddit comment',
   reddit_modmail: 'Reddit modmail',
@@ -351,6 +646,8 @@ export function resultText(
       return `Blocked${why ? `: ${why}` : ''}`;
     case 'failed':
       return `Failed${why ? `: ${why}` : ''}`;
+    case 'approved':
+      return 'Approved: ready for the browser run (Ready to post, below)';
     case 'skipped':
       return 'Skipped';
     case 'expired':

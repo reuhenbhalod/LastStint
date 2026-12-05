@@ -2,17 +2,22 @@
 // budget, which fields an edit may change, the forgiving readers and the settings patch.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  type BrowserTask,
   type MarketingSettings,
   type QueueItemView,
+  browserState,
   budgetPercent,
   canEdit,
   capText,
   checkList,
+  draftInput,
   draftText,
   editableFields,
   expiresLabel,
   isHttpsUrl,
+  keepClaim,
   kindLabel,
+  leaseText,
   marketingCall,
   needsEmail,
   platformsOf,
@@ -20,8 +25,10 @@ import {
   recentSent,
   resultText,
   safeHref,
+  savedClaims,
   settingsPatch,
   statsText,
+  taskFields,
   usd,
 } from './marketing.js';
 
@@ -69,6 +76,9 @@ describe('labels', () => {
     );
     expect(resultText({ status: 'failed', status_reason: null, error: 'duplicate' })).toBe(
       'Failed: duplicate',
+    );
+    expect(resultText({ status: 'approved', status_reason: null, error: null })).toMatch(
+      /ready for the browser run/,
     );
     expect(resultText({ status: 'needs_owner', status_reason: null, error: null })).toMatch(
       /^Needs you/,
@@ -244,5 +254,101 @@ describe('marketingCall', () => {
     expect(url).toBe('/api/admin/marketing/queue/q1/approve');
     expect(init.method).toBe('POST');
     expect((init.headers as Record<string, string>).Authorization).toBe(`Bearer ${token}`);
+  });
+});
+
+describe('the browser run (Amendment H1)', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('states and the lease line', () => {
+    expect(browserState('approved')).toBe('Ready to claim');
+    expect(browserState('sending')).toBe('Claimed');
+    expect(browserState('sent')).toBe('Posted');
+    expect(browserState('failed')).toBe('Failed');
+    expect(leaseText('2026-12-04T12:15:00.000Z', NOW)).toBe('Lease ends 12:15 UTC (in 15 min)');
+    expect(leaseText('2026-12-04T11:00:00.000Z', NOW)).toMatch(/^Lease expired/);
+    expect(leaseText(null, NOW)).toBe('');
+  });
+
+  it('a task’s fields in order, a thread post by post', () => {
+    const t: BrowserTask = {
+      site: 'gmail',
+      action: 'compose_email',
+      open_url: 'https://mail.google.com/',
+      fields: { body: 'B', to: 'a@b.c', subject: 'S' },
+      notes: [],
+    };
+    expect(taskFields(t).map((f) => f.label)).toEqual(['To', 'Subject', 'Body']);
+    expect(
+      taskFields({ ...t, fields: { posts: ['one', 'two'] } }).map((f) => [f.label, f.value]),
+    ).toEqual([
+      ['Post 1', 'one'],
+      ['Post 2', 'two'],
+    ]);
+  });
+
+  it('keeps a claim for the tab, and forgets it', () => {
+    const store = new Map<string, string>();
+    vi.stubGlobal('sessionStorage', {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => store.set(k, v),
+    });
+    const claim = { lease_id: 'L1' } as never;
+    keepClaim('A', claim);
+    expect(savedClaims().A).toEqual({ lease_id: 'L1' });
+    keepClaim('A', null);
+    expect(savedClaims()).toEqual({});
+    vi.stubGlobal('sessionStorage', {
+      getItem: () => {
+        throw new Error('blocked');
+      },
+    });
+    expect(savedClaims()).toEqual({});
+  });
+
+  it('the new-draft body per kind, with its problems', () => {
+    expect(draftInput('x_post', { text: 'Hi' }, 'why', '')).toEqual({
+      input: { kind: 'x_post', text: 'Hi', slot: 'daily_prompt', rationale: 'why' },
+    });
+    expect(draftInput('x_post', { text: 'Hi', slot: 'news' }, 'why', 'x-daily-41')).toEqual({
+      input: { kind: 'x_post', text: 'Hi', slot: 'news', rationale: 'why', campaign: 'x-daily-41' },
+    });
+    expect(draftInput('x_thread', { posts: 'a\n---\nb' }, 'w', '')).toEqual({
+      input: { kind: 'x_thread', posts: ['a', 'b'], rationale: 'w' },
+    });
+    expect(draftInput('x_dm_first', { username: '@F1fan', text: 'Hi' }, 'w', '')).toMatchObject({
+      input: { username: 'F1fan' },
+    });
+    expect(
+      draftInput(
+        'reddit_comment',
+        {
+          thread_url: 'https://www.reddit.com/r/a/comments/x',
+          thread_title: 'T',
+          sub: 'a',
+          thread_created_at: '2026-12-04T10:00',
+          text: 'c',
+          rules_checked_at: '2026-12-04T11:50',
+        },
+        'w',
+        '',
+      ),
+    ).toMatchObject({
+      input: {
+        thread_created_at: '2026-12-04T10:00:00.000Z',
+        rules_checked_at: '2026-12-04T11:50:00.000Z',
+      },
+    });
+    expect(draftInput('x_thread', { posts: 'only one' }, '', 'Bad')).toEqual({
+      problems: [
+        'A thread has 2 to 5 posts',
+        'Why (rationale) is needed',
+        'The campaign code isn’t valid',
+      ],
+    });
+    expect(draftInput('reddit_post', { sub: 'a', title: 't', url: 'http://x' }, 'w', '')).toEqual({
+      problems: ['Link URL must be an https:// link', 'Rules read at is needed'],
+    });
+    expect(draftInput('nope', {}, 'w', '')).toEqual({ problems: ['unknown kind nope'] });
   });
 });

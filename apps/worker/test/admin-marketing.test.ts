@@ -114,6 +114,28 @@ describe('/api/admin/marketing/*', () => {
     });
   });
 
+  it('forwards the browser run’s routes (Amendment H1.3) with ULID item IDs', async () => {
+    for (const p of [
+      '/browser/runs',
+      '/browser/runs/01JF00RUN/end',
+      '/browser/items/01JF8ZK3QX7ABCDEF0123456789/claim',
+      '/browser/items/01JF8ZK3QX7ABCDEF0123456789/posted',
+      '/browser/items/01JF8ZK3QX7ABCDEF0123456789/failed',
+      '/browser/items/01JF8ZK3QX7ABCDEF0123456789/release',
+      '/browser/drafts',
+      '/contacts/c1/replied',
+    ]) {
+      const res = await call('POST', `/api/admin/marketing${p}`, { body: '{"lease_id":"L"}' });
+      expect(res.status, p).toBe(200);
+      const { echo } = (await res.json()) as { echo: Echo };
+      expect(echo.path).toBe(`/admin${p}`);
+      expect(echo.body).toBe('{"lease_id":"L"}');
+    }
+    const res = await call('GET', '/api/admin/marketing/browser/claimable?platform=x');
+    const { echo } = (await res.json()) as { echo: Echo };
+    expect(`${echo.path}${echo.query}`).toBe('/admin/browser/claimable?platform=x');
+  });
+
   it('forwards PATCH and DELETE, and a GET without a body', async () => {
     for (const method of ['PATCH', 'DELETE', 'GET']) {
       const res = await call(method, '/api/admin/marketing/settings', {
@@ -126,9 +148,9 @@ describe('/api/admin/marketing/*', () => {
     }
   });
 
-  it('refuses a path outside [a-z0-9/_-] with 400', async () => {
+  it('refuses a path outside [A-Za-z0-9/_-] with 400', async () => {
     for (const p of [
-      '/Queue',
+      '/queue/a!b',
       '/queue/a.b',
       '/queue/%41',
       '/queue/%2Fx',

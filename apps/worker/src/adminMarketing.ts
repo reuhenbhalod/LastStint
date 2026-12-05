@@ -7,7 +7,7 @@
 //     requireAdmin first (401/403/503 auth-off as every admin route)
 //     503 marketing-off   no MARKETING binding or no MARKETING_PROXY_SECRET (local dev, CI,
 //                         before the owner connects it: see wrangler.jsonc)
-//     400 bad-request     a path outside [a-z0-9/_-], or a body over 64 KB
+//     400 bad-request     a path outside [A-Za-z0-9/_-], or a body over 64 KB
 //     502 marketing-down  the binding threw, or answered something that isn't JSON (or an image)
 //     otherwise           the marketing Worker's status and JSON body, as is
 //
@@ -28,8 +28,12 @@ import { ApiError } from './runs.js';
 export const MARKETING_PREFIX = '/api/admin/marketing';
 /** Largest body forwarded. */
 export const MAX_MARKETING_BODY = 64 * 1024;
-/** The forwarded path (after the prefix): lower-case words, digits, '/', '_' and '-'. */
-const PATH_RE = /^\/[a-z0-9/_-]*$/;
+/**
+ * The forwarded path (after the prefix): letters, digits, '/', '_' and '-'. Upper case is allowed
+ * (the spec's §11.7 said lower case) because the marketing Worker's item IDs are ULIDs, which are
+ * upper case. No dots, so no '..'.
+ */
+const PATH_RE = /^\/[A-Za-z0-9/_-]*$/;
 /** Methods that change something: logged when they succeed. */
 const CHANGES = ['POST', 'PATCH', 'PUT', 'DELETE'];
 /** The header names the marketing Worker checks (its spec §4.3). */
