@@ -480,6 +480,10 @@ export interface MarketingState {
   /** Bodies sent to POST /browser/drafts and /contacts/:id/replied. */
   drafts: Record<string, unknown>[];
   replied: Array<Record<string, unknown>>;
+  /** Sent Reddit item IDs GET /browser/checks lists as due (H1.6). */
+  checksDue?: string[];
+  /** Bodies sent to POST /browser/items/:id/check, with the item ID. */
+  checked?: Array<{ id: string; removed: boolean }>;
 }
 
 export function queueItem(id: string, over: Partial<QueueItemView> = {}): QueueItemView {
@@ -1569,6 +1573,35 @@ function marketing(
     );
     m.drafts.push(b);
     return logged({ item_id: id, lane: 'approve', status: 'pending', executor: 'browser' });
+  }
+  // Removal checks (H1.6): a second removal in one sub makes it never.
+  if (rest === '/browser/checks' && get) {
+    return {
+      items: m.items
+        .filter((i) => i.status === 'sent' && m.checksDue?.includes(i.id))
+        .map((i) => ({
+          id: i.id,
+          kind: i.kind,
+          target_label: i.target_label,
+          result_url: i.result_url,
+          sent_at: i.sent_at,
+          sub: (i.payload as { sub?: string }).sub ?? null,
+        })),
+    };
+  }
+  const ck = /^\/browser\/items\/([^/]+)\/check$/.exec(rest);
+  if (ck && method === 'POST') {
+    const item = m.items.find((x) => x.id === ck[1]);
+    if (!item) throw new Refused(404, 'not-found');
+    if (item.status !== 'sent') throw new Refused(409, 'not-sent', `item is ${item.status}`);
+    m.checked = [...(m.checked ?? []), { id: item.id, removed: !!b.removed }];
+    const sub = (item.payload as { sub?: string }).sub;
+    const removals = m.checked.filter(
+      (c) =>
+        c.removed &&
+        (m.items.find((x) => x.id === c.id)?.payload as { sub?: string } | undefined)?.sub === sub,
+    ).length;
+    return logged({ ok: true, removed: !!b.removed, subNever: !!b.removed && removals >= 2 });
   }
   const rp = /^\/contacts\/([^/]+)\/replied$/.exec(rest);
   if (rp && method === 'POST') {

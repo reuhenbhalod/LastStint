@@ -19,6 +19,7 @@ import {
   type MarketingSummary,
   PLATFORM_NAMES,
   type QueueItemView,
+  type RedditCheck,
   approveItem,
   browserState,
   bucketLabel,
@@ -34,6 +35,7 @@ import {
   editableFields,
   expiresLabel,
   fieldLabel,
+  getChecks,
   getClaimable,
   getContacts,
   getQueue,
@@ -52,6 +54,8 @@ import {
   neverTarget,
   platformsOf,
   recentSent,
+  recordCheck,
+  redditChecks,
   releaseItem,
   resultText,
   safeHref,
@@ -1176,6 +1180,88 @@ function EmailReplies({ items }: { items: QueueItemView[] }) {
   );
 }
 
+/**
+ * Posted Reddit items to check for removal (H1.6): the ones the Worker says are due, then the
+ * rest of the week's. Mark removed counts toward the sub's two-removals rule (the second makes
+ * the sub never); Still live records a check so the item leaves the due list.
+ */
+function RedditChecks({
+  due,
+  sent,
+  now,
+}: {
+  due: RedditCheck[];
+  sent: QueueItemView[];
+  now: number;
+}) {
+  const [done, setDone] = useState<Record<string, string>>({});
+  const [error, setError] = useState<string | null>(null);
+  const list = redditChecks(due, sent, now);
+  if (list.length === 0) return <Empty>No posted Reddit items to check.</Empty>;
+  const record = async (c: RedditCheck, removed: boolean) => {
+    if (
+      removed &&
+      !window.confirm(
+        `Mark this ${c.sub ? `r/${c.sub} ` : ''}item removed? Two removals in one subreddit stop all posting there.`,
+      )
+    )
+      return;
+    setError(null);
+    try {
+      const r = await recordCheck(c.id, removed);
+      setDone({
+        ...done,
+        [c.id]: !removed
+          ? 'Checked: still live'
+          : r.subNever
+            ? `Marked removed: r/${c.sub ?? '?'} is now never`
+            : 'Marked removed',
+      });
+    } catch (e) {
+      setError(failText(e));
+    }
+  };
+  return (
+    <div className="flex flex-col gap-2">
+      <ErrorLine text={error} />
+      {list.map((c) => (
+        <div
+          key={c.id}
+          // A labelled row of buttons, not form fields, so no <fieldset>.
+          // biome-ignore lint/a11y/useSemanticElements: see above
+          role="group"
+          aria-label={`Check ${c.target_label}`}
+          className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--rule)] py-2 last:border-b-0"
+        >
+          <span className="min-w-0 text-[14px]">
+            <b>{c.target_label}</b>
+            <span className="text-[var(--muted)]">
+              {' '}
+              · {kindLabel(c.kind, 'reddit')} · posted {shortDate(c.sent_at ?? '')}
+              {c.due ? ' · due a check' : ''}
+            </span>{' '}
+            <Out href={c.result_url}>Open on Reddit</Out>
+          </span>
+          {done[c.id] ? (
+            <output className="text-[13px] font-semibold">{done[c.id]}</output>
+          ) : (
+            <span className="flex flex-wrap gap-2">
+              {c.due && (
+                <button type="button" className={btn} onClick={() => record(c, false)}>
+                  Still live
+                </button>
+              )}
+              <button type="button" className={danger} onClick={() => record(c, true)}>
+                Mark removed
+              </button>
+            </span>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export function MarketingPage() {
   const [summary, setSummary] = useState<MarketingSummary | null>(null);
   const [off, setOff] = useState(false);
@@ -1186,6 +1272,7 @@ export function MarketingPage() {
   const [contacts, setContacts] = useState<Contact[] | null>(null);
   const [ready, setReady] = useState<{ killed: boolean; items: BrowserItem[] } | null>(null);
   const [claimed, setClaimed] = useState<QueueItemView[]>([]);
+  const [checks, setChecks] = useState<RedditCheck[]>([]);
   const [killBusy, setKillBusy] = useState(false);
   const [now, setNow] = useState(() => Date.now());
 
@@ -1219,7 +1306,9 @@ export function MarketingPage() {
     if (failed) setError(failText(failed.reason));
     // The browser run's items (H1.3), and those claimed now (best effort: older Workers may
     // not list 'sending').
-    const [b, k] = await Promise.allSettled([getClaimable(), getQueue('sending')]);
+    const [b, k, ch] = await Promise.allSettled([getClaimable(), getQueue('sending'), getChecks()]);
+    // Removal checks (H1.6): best effort, an older Worker has no /browser/checks.
+    setChecks(ch.status === 'fulfilled' ? ch.value : []);
     if (b.status === 'fulfilled') setReady(b.value);
     else setError(failText(b.reason));
     setClaimed(
@@ -1393,6 +1482,12 @@ export function MarketingPage() {
                 ])}
               />
             )}
+          </Section>
+          <Section
+            title="Reddit removal checks"
+            sub="Open each posted Reddit item. If the mods or Reddit removed it, mark it removed: two removals in one subreddit and we never post there again."
+          >
+            {sent ? <RedditChecks due={checks} sent={sent} now={now} /> : <Loading />}
           </Section>
           <Section
             title="Email replies"

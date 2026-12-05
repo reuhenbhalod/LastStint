@@ -268,6 +268,51 @@ export const createDraft = (input: Record<string, unknown>) =>
     executor: string;
     reason?: string;
   }>('/browser/drafts', input);
+/** A posted Reddit item due a removal check (H1.6 GET /browser/checks). */
+export interface RedditCheck {
+  id: string;
+  kind: string;
+  target_label: string;
+  result_url: string | null;
+  sent_at: string | null;
+  sub: string | null;
+}
+
+export const getChecks = async () =>
+  listOf<RedditCheck>(await marketingCall('/browser/checks'), 'items');
+/** Records a removal check (H1.6): a removal counts toward the sub's two-removals rule. */
+export const recordCheck = (id: string, removed: boolean) =>
+  marketingCall<{ ok: boolean; removed: boolean; subNever: boolean }>(`${item(id)}/check`, {
+    removed,
+  });
+
+/**
+ * The Reddit items to check: those the Worker says are due (`due`), then the other Reddit items
+ * posted in the last 7 days, newest first, each once.
+ */
+export function redditChecks(
+  due: RedditCheck[],
+  sent: QueueItemView[],
+  now: number,
+): Array<RedditCheck & { due: boolean }> {
+  const out = due.map((d) => ({ ...d, due: true }));
+  const seen = new Set(due.map((d) => d.id));
+  for (const i of recentSent(sent, now)) {
+    if (i.platform !== 'reddit' || !i.result_url || seen.has(i.id)) continue;
+    const sub = typeof i.payload?.sub === 'string' ? i.payload.sub : null;
+    out.push({
+      id: i.id,
+      kind: i.kind,
+      target_label: i.target_label,
+      result_url: i.result_url,
+      sent_at: i.sent_at,
+      sub,
+      due: false,
+    });
+  }
+  return out;
+}
+
 export const markReplied = (contactId: string, optOut: boolean, note?: string) =>
   marketingCall<{ contact: Contact }>(`/contacts/${encodeURIComponent(contactId)}/replied`, {
     opt_out: optOut,
@@ -406,6 +451,7 @@ export const DRAFT_KINDS: Record<string, Record<string, DraftField[]>> = {
       { key: 'url', label: 'Link URL', type: 'url', optional: true },
       { key: 'flair_hint', label: 'Flair', type: 'text', optional: true },
       { key: 'rules_checked_at', label: 'Rules read at', type: 'datetime' },
+      { key: 'own_content_ratio', label: 'Own-content ratio (0 to 1)', type: 'text' },
     ],
     reddit_comment: [
       { key: 'thread_url', label: 'Thread URL', type: 'url' },
@@ -414,6 +460,17 @@ export const DRAFT_KINDS: Record<string, Record<string, DraftField[]>> = {
       { key: 'thread_created_at', label: 'Thread posted at', type: 'datetime' },
       { key: 'text', label: 'Text', type: 'textarea' },
       { key: 'rules_checked_at', label: 'Rules read at', type: 'datetime' },
+      {
+        key: 'own_content_ratio',
+        label: 'Own-content ratio (0 to 1, needed with a link)',
+        type: 'text',
+        optional: true,
+      },
+    ],
+    reddit_modmail: [
+      { key: 'sub', label: 'Subreddit (no r/)', type: 'text' },
+      { key: 'subject', label: 'Subject', type: 'text' },
+      { key: 'body', label: 'Body', type: 'textarea' },
     ],
   },
   email: {
@@ -421,7 +478,7 @@ export const DRAFT_KINDS: Record<string, Record<string, DraftField[]>> = {
       { key: 'contact_id', label: 'Contact ID', type: 'text' },
       { key: 'subject', label: 'Subject', type: 'text' },
       { key: 'body', label: 'Body', type: 'textarea' },
-      { key: 'video_ref', label: 'Video it mentions (URL)', type: 'url', optional: true },
+      { key: 'video_ref', label: 'Video title it mentions (exact)', type: 'text' },
     ],
     email_followup: [
       { key: 'contact_id', label: 'Contact ID', type: 'text' },
@@ -466,6 +523,10 @@ export function draftInput(
       const t = Date.parse(/Z$|[+-]\d\d:\d\d$/.test(v) ? v : `${v}Z`);
       if (Number.isNaN(t)) problems.push(`${f.label} isn’t a date and time`);
       else input[f.key] = new Date(t).toISOString();
+    } else if (f.key === 'own_content_ratio') {
+      const n = Number(v);
+      if (!Number.isFinite(n) || n < 0 || n > 1) problems.push(`${f.label} must be from 0 to 1`);
+      else input[f.key] = n;
     } else if (f.type === 'url' && !isHttpsUrl(v)) {
       problems.push(`${f.label} must be an https:// link`);
     } else {

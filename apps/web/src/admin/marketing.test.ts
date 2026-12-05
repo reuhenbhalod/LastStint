@@ -23,6 +23,7 @@ import {
   platformsOf,
   readSettings,
   recentSent,
+  redditChecks,
   resultText,
   safeHref,
   savedClaims,
@@ -347,8 +348,92 @@ describe('the browser run (Amendment H1)', () => {
       ],
     });
     expect(draftInput('reddit_post', { sub: 'a', title: 't', url: 'http://x' }, 'w', '')).toEqual({
-      problems: ['Link URL must be an https:// link', 'Rules read at is needed'],
+      problems: [
+        'Link URL must be an https:// link',
+        'Rules read at is needed',
+        'Own-content ratio (0 to 1) is needed',
+      ],
+    });
+    expect(
+      draftInput(
+        'reddit_post',
+        {
+          sub: 'a',
+          post_kind: 'self',
+          title: 't',
+          body: 'b',
+          rules_checked_at: '2026-12-04T11:50',
+          own_content_ratio: '0.05',
+        },
+        'w',
+        '',
+      ),
+    ).toMatchObject({ input: { own_content_ratio: 0.05 } });
+    expect(
+      draftInput(
+        'reddit_comment',
+        {
+          thread_url: 'https://www.reddit.com/r/a/comments/x',
+          thread_title: 'T',
+          sub: 'a',
+          thread_created_at: '2026-12-04T10:00',
+          text: 'c',
+          rules_checked_at: '2026-12-04T11:50',
+          own_content_ratio: '2',
+        },
+        'w',
+        '',
+      ),
+    ).toEqual({ problems: ['Own-content ratio (0 to 1, needed with a link) must be from 0 to 1'] });
+    expect(draftInput('email_new', { contact_id: 'c1', subject: 's', body: 'b' }, 'w', '')).toEqual(
+      { problems: ['Video title it mentions (exact) is needed'] },
+    );
+    expect(
+      draftInput('reddit_modmail', { sub: 'formula1', subject: 's', body: 'b' }, 'w', ''),
+    ).toEqual({
+      input: { kind: 'reddit_modmail', sub: 'formula1', subject: 's', body: 'b', rationale: 'w' },
     });
     expect(draftInput('nope', {}, 'w', '')).toEqual({ problems: ['unknown kind nope'] });
+  });
+});
+
+describe('reddit removal checks (H1.6)', () => {
+  const sent = (id: string, over: Partial<QueueItemView> = {}) =>
+    ({
+      id,
+      platform: 'reddit',
+      kind: 'reddit_comment',
+      target_label: id,
+      payload: { sub: 'formulaone' },
+      sent_at: '2026-12-03T10:00:00.000Z',
+      result_url: `https://www.reddit.com/r/formulaone/comments/${id}/`,
+      ...over,
+    }) as QueueItemView;
+  it('due items first, then the week’s other posted Reddit items, once each', () => {
+    const due = [
+      {
+        id: 'a',
+        kind: 'reddit_post',
+        target_label: 'r/webgames',
+        result_url: 'https://www.reddit.com/r/webgames/comments/a/',
+        sent_at: '2026-12-03T09:00:00.000Z',
+        sub: 'webgames',
+      },
+    ];
+    const list = redditChecks(
+      due,
+      [
+        sent('a'),
+        sent('b'),
+        sent('old', { sent_at: '2026-11-20T10:00:00.000Z' }),
+        sent('nourl', { result_url: null }),
+        sent('x', { platform: 'x' }),
+      ],
+      NOW,
+    );
+    expect(list.map((c) => [c.id, c.due, c.sub])).toEqual([
+      ['a', true, 'webgames'],
+      ['b', false, 'formulaone'],
+    ]);
   });
 });

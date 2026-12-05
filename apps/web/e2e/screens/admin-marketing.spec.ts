@@ -1,8 +1,9 @@
 // The admin Marketing tab (/admin/marketing, laststint-marketing docs/spec.md §11.8, §14) against
 // the fake admin API (adminApi.ts marketingFixture): the queue renders, approve → sent, edit →
 // approve edited (and a refused edit), skip, never this target, the kill switch both ways, the
-// needs-you items (copy, mark sent), the settings, a contact's email, the marketing Worker not
-// connected, and phone width without a sideways scroll.
+// needs-you items (copy, mark sent), the settings, a contact's email, the Reddit removal checks
+// (still live, mark removed, the two-removals rule), the marketing Worker not connected, and
+// phone width without a sideways scroll.
 import type { Page } from '@playwright/test';
 import { expect, test } from '../coverage.js';
 import { fakeAdmin, nextDialog, openTab, signIn } from './adminApi.js';
@@ -450,6 +451,81 @@ test('email replies: mark replied, and opted out', async ({ page }) => {
   expect(api.state.marketing.replied).toEqual([
     { id: 'c3', opt_out: false },
     { id: 'c5', opt_out: true },
+  ]);
+});
+
+test('reddit removal checks: due items, still live, mark removed (asks first), two removals → never', async ({
+  page,
+}) => {
+  const reddit = (id: string, sub: string, label: string) =>
+    ({
+      id,
+      created_at: '2026-11-10T09:00:00.000Z',
+      platform: 'reddit',
+      kind: 'reddit_comment',
+      lane: 'approve',
+      target_key: `reddit:thread:t3_${id}`,
+      target_url: null,
+      target_label: label,
+      payload: { sub, text: 'A helpful answer. I made a game about it.' },
+      rationale: 'r',
+      risk_note: null,
+      checks: [],
+      campaign: null,
+      status: 'sent',
+      status_reason: null,
+      edited: 0,
+      expires_at: '2026-11-14T09:00:00.000Z',
+      sent_at: '2026-11-10T10:00:00.000Z',
+      result_url: `https://www.reddit.com/r/${sub}/comments/${id}/x/`,
+      error: null,
+      executor: 'browser',
+    }) as never;
+  const api = await fakeAdmin(page, (s) => {
+    s.marketing.items.push(
+      reddit('rd1', 'formulaone', 'r/formulaone: off-season games'),
+      reddit('rd2', 'formulaone', 'r/formulaone: undercut maths'),
+      reddit('rd3', 'f1technical', 'r/f1technical: pit loss'),
+    );
+    s.marketing.checksDue = ['rd1', 'rd3'];
+  });
+  await signIn(page);
+  await open(page);
+  const checks = section(page, 'Reddit removal checks');
+  await expect(checks.getByRole('group')).toHaveCount(3);
+  const rd1 = checks.getByRole('group', { name: 'Check r/formulaone: off-season games' });
+  const rd2 = checks.getByRole('group', { name: 'Check r/formulaone: undercut maths' });
+  const rd3 = checks.getByRole('group', { name: 'Check r/f1technical: pit loss' });
+  await expect(rd1).toContainText('due a check');
+  await expect(rd2).not.toContainText('due a check');
+  await expect(rd2.getByRole('button', { name: 'Still live' })).toHaveCount(0);
+  await expect(rd1.getByRole('link', { name: 'Open on Reddit' })).toHaveAttribute(
+    'href',
+    'https://www.reddit.com/r/formulaone/comments/rd1/x/',
+  );
+
+  await rd3.getByRole('button', { name: 'Still live' }).click();
+  await expect(rd3.getByText('Checked: still live')).toBeVisible();
+
+  let asked = nextDialog(page, false);
+  await rd1.getByRole('button', { name: 'Mark removed' }).click();
+  expect(await asked).toContain('Two removals in one subreddit');
+  expect(api.calls('POST', '/api/admin/marketing/browser/items/rd1/check')).toHaveLength(0);
+  asked = nextDialog(page, true);
+  await rd1.getByRole('button', { name: 'Mark removed' }).click();
+  await asked;
+  await expect(rd1.getByText('Marked removed', { exact: true })).toBeVisible();
+  asked = nextDialog(page, true);
+  await rd2.getByRole('button', { name: 'Mark removed' }).click();
+  await asked;
+  await expect(rd2.getByText('Marked removed: r/formulaone is now never')).toBeVisible();
+  expect(api.last('POST', '/api/admin/marketing/browser/items/rd2/check')).toEqual({
+    removed: true,
+  });
+  expect(api.state.marketing.checked).toEqual([
+    { id: 'rd3', removed: false },
+    { id: 'rd1', removed: true },
+    { id: 'rd2', removed: true },
   ]);
 });
 
