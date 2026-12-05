@@ -74,7 +74,7 @@
   // deploy, VERIFY), then uncomment this line and the staging one below and set the secrets:
   //   npx wrangler secret put MARKETING_PROXY_SECRET        (the marketing Worker's PROXY_SECRET)
   //   npx wrangler secret put INTERNAL_READ_KEY             (GET /api/internal/overview)
-  // "services": [{ "binding": "MARKETING", "service": "laststint-marketing" }],
+  "services": [{ "binding": "MARKETING", "service": "laststint-marketing" }],
   // The Chrome run's own Google account goes in the var MARKETING_RUN_EMAILS (comma-separated,
   // never also in ADMIN_EMAILS): it sees only the Marketing tab, and the marketing Worker refuses
   // it the owner's actions (approve, settings, ...; laststint-marketing spec H1.7).
