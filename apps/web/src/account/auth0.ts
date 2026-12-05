@@ -63,6 +63,12 @@ export async function idToken(): Promise<string | null> {
   const c = await auth0();
   try {
     await c.getTokenSilently();
+    // The cached access token outlives the ID token (24 h vs 10 h), so getTokenSilently can
+    // return from cache with an expired ID token. Then force a refresh for a fresh one.
+    const claims = await c.getIdTokenClaims();
+    if (claims && typeof claims.exp === 'number' && claims.exp * 1000 > Date.now() + 60_000)
+      return claims.__raw;
+    await c.getTokenSilently({ cacheMode: 'off' });
     return (await c.getIdTokenClaims())?.__raw ?? null;
   } catch {
     return null;
