@@ -267,8 +267,8 @@ const TODAY = {
   // '0a151c0f15589328' before the credit moved to the map's bottom right (clear of the strip).
   // '3ea81a4162b5cb5a' before every venue was re-fitted (31efc59): the ground image's placement matrix moved.
   // (Those with the attributes in.)
-  screen: 'aeedbfe3f6149a5a',
-  decision: '12a19a92cafd6399',
+  screen: '69c06f5f07272b7a',
+  decision: '8d9fbfdcf7cfda7b',
   cards: '471cfe4cfeefbe2e',
   // Before the worn-tyre box request asked only as the tyres got worse (2026-11-14):
   // bahrain-2021 '23f7c24ac4ac5b24', austria-2019 '68bbb551ab858735'.

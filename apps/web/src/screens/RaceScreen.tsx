@@ -126,6 +126,80 @@ interface Battle {
 /** Where the follow camera choice is kept. */
 const FOLLOW_KEY = 'pitwall.follow-camera';
 
+/** A phone-width screen (below Tailwind's md): the race is the map on top, a sheet below. */
+const PHONE_QUERY = '(max-width: 767.98px)';
+function usePhone(): boolean {
+  const [phone, setPhone] = useState(() => {
+    try {
+      return window.matchMedia(PHONE_QUERY).matches;
+    } catch {
+      return false;
+    }
+  });
+  useEffect(() => {
+    let mq: MediaQueryList;
+    try {
+      mq = window.matchMedia(PHONE_QUERY);
+    } catch {
+      return;
+    }
+    const on = () => setPhone(mq.matches);
+    on();
+    mq.addEventListener?.('change', on);
+    return () => mq.removeEventListener?.('change', on);
+  }, []);
+  return phone;
+}
+
+/** The phone tab bar's icons: line icons, 20 px, in the current colour. */
+function TabIcon({ name }: { name: 'plan' | 'standings' | 'car' | 'calls' | 'log' }) {
+  const p = {
+    width: 20,
+    height: 20,
+    viewBox: '0 0 24 24',
+    fill: 'none',
+    stroke: 'currentColor',
+    strokeWidth: 2,
+    strokeLinecap: 'round' as const,
+    strokeLinejoin: 'round' as const,
+  };
+  switch (name) {
+    case 'plan':
+      return (
+        <svg aria-hidden="true" {...p}>
+          <path d="M4 19V5M4 19h16" />
+          <path d="M8 15l4-5 3 3 5-6" />
+        </svg>
+      );
+    case 'standings':
+      return (
+        <svg aria-hidden="true" {...p}>
+          <path d="M5 6h3M5 12h3M5 18h3M11 6h8M11 12h8M11 18h8" />
+        </svg>
+      );
+    case 'car':
+      return (
+        <svg aria-hidden="true" {...p}>
+          <circle cx="12" cy="12" r="8" />
+          <path d="M12 12l4-3M12 4v2M20 12h-2M4 12h2" />
+        </svg>
+      );
+    case 'calls':
+      return (
+        <svg aria-hidden="true" {...p}>
+          <path d="M9 11l2 2 4-4" />
+          <rect x="4" y="4" width="16" height="16" rx="3" />
+        </svg>
+      );
+    default:
+      return (
+        <svg aria-hidden="true" {...p}>
+          <path d="M4 6h16M4 12h10M4 18h13" />
+        </svg>
+      );
+  }
+}
+
 /** How often the standings follow the map while the lap runs. */
 const LIVE_MS = 400;
 
@@ -836,6 +910,22 @@ function RaceScreenBody({
     setStackH(el.offsetHeight);
     return () => ro.disconnect();
   }, []);
+  // Phone: the map takes the top (fitted to the circuit's shape), the sheet the rest.
+  const phone = usePhone();
+  const raceRef = useRef<HTMLElement>(null);
+  const [raceBox, setRaceBox] = useState({ w: 0, h: 0 });
+  useEffect(() => {
+    const el = raceRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const read = () => setRaceBox({ w: el.offsetWidth, h: el.offsetHeight });
+    const ro = new ResizeObserver(read);
+    ro.observe(el);
+    read();
+    return () => ro.disconnect();
+  }, []);
+  const aspect = outline ? outline.width / outline.height : 1.6;
+  // The map's height: the circuit at full width plus the flag strip, kept between 36% and 60%
+  // of the race box so the sheet always has room for a call.
   const [panelOpen, setPanelOpen] = useState<Panel | null>(null);
   useEffect(() => {
     if (paused || planning) setPanelOpen(null);
@@ -854,6 +944,14 @@ function RaceScreenBody({
     (!!headsUp && racing && headsUpSeen !== headsUp.lap) ||
     replanUp ||
     (!!quick && racing);
+  // A call gets more of the screen (the map keeps at least a third).
+  const mapH = Math.round(
+    Math.min(
+      raceBox.h * (callUp ? 0.42 : 0.6),
+      Math.max(raceBox.h * 0.34, (raceBox.w - 16) / aspect + 56),
+    ),
+  );
+  const sheetH = Math.max(0, raceBox.h - mapH);
   const planLabel = (() => {
     const a = state.plan.active;
     if (!a) return 'Plan';
@@ -933,10 +1031,6 @@ function RaceScreenBody({
   // The car you tapped: its card floats over the map's bottom-left corner (the map keeps its
   // size). A call under the map, or the chequered flag, comes first: the card waits for it.
   const cardShown = !!driverCard && !callUp && !(finishing && crossed);
-
-  // On a phone the leaders step aside (and the map takes the width) while anything opens under
-  // it, or the driver card is over it.
-  const tight = dockOpen || callUp || cardShown;
 
   // The call, one at a time, under the map: the plan, the big decision, a quick call. With
   // none up, the chequered flag.
@@ -1052,6 +1146,58 @@ function RaceScreenBody({
     : paused && state.currentMoment
       ? state.currentMoment.id
       : (shownBattle && `battle-${shownBattle.lap}`) || (quick && `quick-${quick.lap}`) || 'other';
+
+  const panelBody = (p: Panel) => (
+    <>
+      {p === 'radio' && (
+        <TeamRadio
+          race={state.race}
+          model={model}
+          userSide={userSide}
+          rival={rival}
+          pending={pending}
+          boxing={boxing}
+          disabled={!racing}
+          describe={(key, value) => modeLine(model, key, value)}
+          onCall={(c) => game.call(place(c))}
+        />
+      )}
+      {p === 'plan' &&
+        (state.plan.active ? (
+          <PlanBar
+            state={state}
+            model={model}
+            onChange={game.changePlan}
+            editing={planEdit}
+            setEditing={setPlanEdit}
+          />
+        ) : (
+          <p className="m-0 text-[13px] text-[var(--muted)]">No plan yet.</p>
+        ))}
+      {p === 'standings' && tower}
+      {p === 'car' && (
+        <div className="flex flex-col gap-3">
+          <DriverProfile
+            code={userSide}
+            race={state.race}
+            model={model}
+            log={log}
+            notes={game.notes()}
+          />
+          <CarStats
+            race={state.race}
+            model={model}
+            log={log}
+            userSide={userSide}
+            rival={rival}
+            info={info}
+          />
+        </div>
+      )}
+      {p === 'calls' && <LiveGrades state={state} model={model} />}
+      {p === 'log' && <RadioLog messages={state.radio} max={12} />}
+    </>
+  );
 
   return (
     <main className="relative isolate flex h-[100dvh] flex-col overflow-hidden bg-[#0E1214] text-[#EEF1EE]">
@@ -1241,7 +1387,7 @@ function RaceScreenBody({
 
         {/* The map fills the race's box (in focus view, the whole screen under the header); the
             call, the dock and the control bar float over its lower edge. */}
-        <section aria-label="Race" className="relative flex min-h-0 flex-col">
+        <section ref={raceRef} aria-label="Race" className="relative flex min-h-0 flex-col">
           <div
             data-tour="map"
             className={`absolute inset-0 flex flex-col overflow-hidden bg-[var(--ground)] ${stats ? 'md:rounded-xl' : ''} ${paused ? 'map-alert' : ''}`}
@@ -1307,10 +1453,7 @@ function RaceScreenBody({
             <div className="relative min-h-0 flex-1">
               {/* Focus view: the leaders, TV style (stats view has the full tower instead). */}
               {!stats && (
-                <div
-                  data-tour="leaders"
-                  className={`absolute left-3 top-2 z-10 origin-top-left scale-[0.82] md:block md:scale-100 ${tight ? 'hidden' : ''}`}
-                >
+                <div data-tour="leaders" className="absolute left-3 top-2 z-10 hidden md:block">
                   <LeadersTower
                     race={state.race}
                     model={model}
@@ -1325,7 +1468,7 @@ function RaceScreenBody({
               {/* The circuit's frame, as before: clear of the leaders' panel and the edges. The
                   ground is drawn beyond it, so it still fills the whole box. */}
               <div
-                className={`absolute top-2 right-2 transition-[left,bottom] duration-500 ${stats ? 'left-2' : tight ? 'left-2 md:left-[190px]' : 'left-[150px] md:left-[190px]'}`}
+                className={`absolute top-2 right-2 transition-[left,bottom] duration-500 ${stats ? 'left-2' : 'left-2 md:left-[190px]'}`}
                 style={{ bottom: stackH + 8 }}
               >
                 {outline ? (
@@ -1374,133 +1517,195 @@ function RaceScreenBody({
               className="absolute right-2 z-20"
               style={{ bottom: stackH + 6 }}
             />
+            {phone && outline && (
+              <button
+                type="button"
+                aria-pressed={follow}
+                aria-label="Follow car"
+                title={follow ? 'Back to the whole lap' : 'Move with your car'}
+                onClick={toggleFollow}
+                className={`absolute right-3 z-20 flex h-10 w-10 items-center justify-center rounded-full border shadow-[0_6px_18px_rgba(0,0,0,0.45)] backdrop-blur-[14px] ${
+                  follow
+                    ? 'border-[#EEF1EE] bg-[#EEF1EE] text-[#0E1214]'
+                    : 'border-[var(--glass-edge)] bg-[var(--glass)] text-[#D5DBD7]'
+                }`}
+                style={{ bottom: stackH + 26 }}
+              >
+                <svg
+                  aria-hidden="true"
+                  width="18"
+                  height="18"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <circle cx="12" cy="12" r="3" />
+                  <path d="M12 2v3M12 19v3M2 12h3M19 12h3" />
+                </svg>
+              </button>
+            )}
           </div>
 
           <div
             ref={stackRef}
-            className="pointer-events-none relative z-20 mt-auto flex max-h-full flex-col gap-2 px-3 pb-3 md:gap-3 [&>*]:pointer-events-auto"
+            className={
+              phone
+                ? 'relative z-20 mt-auto flex flex-col transition-[height] duration-300 ease-out'
+                : 'pointer-events-none relative z-20 mt-auto flex max-h-full flex-col gap-2 px-3 pb-3 md:gap-3 [&>*]:pointer-events-auto'
+            }
+            style={phone ? { height: sheetH } : undefined}
           >
-            {/* The call, over the map's lower edge (never on the track). */}
-            {call && (
-              <div
-                key={callKey}
-                data-tour="call"
-                className="bc-slide max-h-[52vh] shrink-0 overflow-y-auto"
-              >
-                {call}
+            {phone ? (
+              /* Phone: one sheet under the map. A call takes it while it's up; otherwise the
+                 tab picked in the bar below, or the standings. */
+              <div className="race-sheet flex min-h-0 flex-1 flex-col rounded-t-[22px] border-t border-[var(--glass-edge)] bg-[var(--paper)] shadow-[0_-14px_34px_rgba(0,0,0,0.5)]">
+                <span
+                  aria-hidden="true"
+                  className="mx-auto mt-2 mb-1 h-1 w-9 shrink-0 rounded-full bg-white/20"
+                />
+                {call ? (
+                  <div
+                    key={callKey}
+                    data-tour="call"
+                    className="sheet-call bc-slide min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-3"
+                  >
+                    {call}
+                  </div>
+                ) : dockOpen && shown ? (
+                  <div
+                    key={shown}
+                    className="sheet-panel min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-3"
+                  >
+                    {panelBody(shown)}
+                  </div>
+                ) : (
+                  <div
+                    data-tour="leaders"
+                    className="sheet-panel min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-3"
+                  >
+                    <div className="flex items-baseline justify-between px-1 pb-2">
+                      <span className="eyebrow flex items-center gap-1.5">
+                        <TimingMark size={14} className="text-[var(--you)]" />
+                        Lap {shownLap}
+                      </span>
+                      <span className="mono text-[11px] font-semibold text-[var(--muted)]">
+                        {lapsLeft} to go
+                      </span>
+                    </div>
+                    {tower}
+                  </div>
+                )}
               </div>
+            ) : (
+              <>
+                {/* The call, over the map's lower edge (never on the track). */}
+                {call && (
+                  <div
+                    key={callKey}
+                    data-tour="call"
+                    className="bc-slide max-h-[52vh] shrink-0 overflow-y-auto"
+                  >
+                    {call}
+                  </div>
+                )}
+
+                {/* The dock: a panel opened from the control bar slides up under the map, which
+                    shrinks to make room. */}
+                <div
+                  className="grid shrink-0 transition-[grid-template-rows] duration-300 ease-out"
+                  style={{ gridTemplateRows: dockOpen ? '1fr' : '0fr' }}
+                >
+                  <div className="min-h-0 overflow-hidden">
+                    <div className="max-h-[38vh] overflow-y-auto rounded-xl border border-[var(--glass-edge)] bg-[var(--glass-strong)] p-3 backdrop-blur-[14px] md:mx-0">
+                      {shown && panelBody(shown)}
+                    </div>
+                  </div>
+                </div>
+              </>
             )}
 
-            {/* The dock: a panel opened from the control bar slides up under the map, which
-              shrinks to make room. */}
-            <div
-              className="grid shrink-0 transition-[grid-template-rows] duration-300 ease-out"
-              style={{ gridTemplateRows: dockOpen ? '1fr' : '0fr' }}
-            >
-              <div className="min-h-0 overflow-hidden">
-                <div className="max-h-[38vh] overflow-y-auto rounded-xl border border-[var(--glass-edge)] bg-[var(--glass-strong)] p-3 backdrop-blur-[14px] md:mx-0">
-                  {shown === 'radio' && (
-                    <TeamRadio
-                      race={state.race}
-                      model={model}
-                      userSide={userSide}
-                      rival={rival}
-                      pending={pending}
-                      boxing={boxing}
-                      disabled={!racing}
-                      describe={(key, value) => modeLine(model, key, value)}
-                      onCall={(c) => game.call(place(c))}
-                    />
-                  )}
-                  {shown === 'plan' &&
-                    (state.plan.active ? (
-                      <PlanBar
-                        state={state}
-                        model={model}
-                        onChange={game.changePlan}
-                        editing={planEdit}
-                        setEditing={setPlanEdit}
-                      />
-                    ) : (
-                      <p className="m-0 text-[13px] text-[var(--muted)]">No plan yet.</p>
-                    ))}
-                  {shown === 'standings' && tower}
-                  {shown === 'car' && (
-                    <div className="flex flex-col gap-3">
-                      <DriverProfile
-                        code={userSide}
-                        race={state.race}
-                        model={model}
-                        log={log}
-                        notes={game.notes()}
-                      />
-                      <CarStats
-                        race={state.race}
-                        model={model}
-                        log={log}
-                        userSide={userSide}
-                        rival={rival}
-                        info={info}
-                      />
-                    </div>
-                  )}
-                  {shown === 'calls' && <LiveGrades state={state} model={model} />}
-                  {shown === 'log' && <RadioLog messages={state.radio} max={12} />}
-                </div>
-              </div>
-            </div>
-
             {/* The control bar, under it all: the plan and team radio left, stats right. */}
-            <nav aria-label="Controls" className="flex shrink-0 items-center gap-2 overflow-x-auto">
-              <button
-                type="button"
-                data-tour="radio"
-                aria-pressed={panelOpen === 'radio'}
-                disabled={planning || paused}
-                onClick={() => toggle2('radio')}
-                className={pill(panelOpen === 'radio')}
+            {!phone && (
+              <nav
+                aria-label="Controls"
+                className="flex shrink-0 items-center gap-2 overflow-x-auto"
               >
-                <RadioMark size={16} className="text-[var(--you)]" />
-                Team radio
-              </button>
-              <button
-                type="button"
-                data-tour="plan"
-                aria-pressed={panelOpen === 'plan'}
-                disabled={planning || paused || !state.plan.active}
-                onClick={() => toggle2('plan')}
-                className={pill(panelOpen === 'plan')}
-              >
-                {planLabel}
-              </button>
-              {/* On a phone the stats are these tabs. */}
-              {(
-                [
-                  ['standings', 'Standings'],
-                  ['car', 'Car'],
-                  ['calls', 'Calls'],
-                  ['log', 'Radio'],
-                ] as Array<[Panel, string]>
-              ).map(([id, label]) => (
                 <button
-                  key={id}
                   type="button"
-                  aria-pressed={panelOpen === id}
+                  data-tour="radio"
+                  aria-pressed={panelOpen === 'radio'}
                   disabled={planning || paused}
-                  onClick={() => toggle2(id)}
-                  className={`${pill(panelOpen === id)} md:hidden`}
+                  onClick={() => toggle2('radio')}
+                  className={pill(panelOpen === 'radio')}
                 >
-                  {label}
+                  <RadioMark size={16} className="text-[var(--you)]" />
+                  Team radio
                 </button>
-              ))}
-              <span className="min-w-[8px] flex-1" />
-              {outline && (
                 <button
                   type="button"
-                  aria-pressed={follow}
-                  title={follow ? 'Back to the whole lap' : 'Move with your car'}
-                  onClick={toggleFollow}
-                  className={pill(follow)}
+                  data-tour="plan"
+                  aria-pressed={panelOpen === 'plan'}
+                  disabled={planning || paused || !state.plan.active}
+                  onClick={() => toggle2('plan')}
+                  className={pill(panelOpen === 'plan')}
+                >
+                  {planLabel}
+                </button>
+                {/* On a phone the stats are these tabs. */}
+                {(
+                  [
+                    ['standings', 'Standings'],
+                    ['car', 'Car'],
+                    ['calls', 'Calls'],
+                    ['log', 'Radio'],
+                  ] as Array<[Panel, string]>
+                ).map(([id, label]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    aria-pressed={panelOpen === id}
+                    disabled={planning || paused}
+                    onClick={() => toggle2(id)}
+                    className={`${pill(panelOpen === id)} md:hidden`}
+                  >
+                    {label}
+                  </button>
+                ))}
+                <span className="min-w-[8px] flex-1" />
+                {outline && (
+                  <button
+                    type="button"
+                    aria-pressed={follow}
+                    title={follow ? 'Back to the whole lap' : 'Move with your car'}
+                    onClick={toggleFollow}
+                    className={pill(follow)}
+                  >
+                    <svg
+                      aria-hidden="true"
+                      width="16"
+                      height="16"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    >
+                      <rect x="2" y="7" width="14" height="11" rx="2" />
+                      <path d="M16 11l6-3v9l-6-3" />
+                    </svg>
+                    Follow car
+                  </button>
+                )}
+                <button
+                  type="button"
+                  data-tour="stats"
+                  aria-pressed={stats}
+                  onClick={() => setStats(!stats)}
+                  className={`${pill(stats)} hidden md:flex`}
                 >
                   <svg
                     aria-hidden="true"
@@ -1511,37 +1716,14 @@ function RaceScreenBody({
                     stroke="currentColor"
                     strokeWidth="2"
                     strokeLinecap="round"
-                    strokeLinejoin="round"
                   >
-                    <rect x="2" y="7" width="14" height="11" rx="2" />
-                    <path d="M16 11l6-3v9l-6-3" />
+                    <rect x="3" y="4" width="18" height="16" rx="2" />
+                    <path d="M9 4v16M15 4v16" />
                   </svg>
-                  Follow car
+                  {stats ? 'Focus view' : 'Show stats'}
                 </button>
-              )}
-              <button
-                type="button"
-                data-tour="stats"
-                aria-pressed={stats}
-                onClick={() => setStats(!stats)}
-                className={`${pill(stats)} hidden md:flex`}
-              >
-                <svg
-                  aria-hidden="true"
-                  width="16"
-                  height="16"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                >
-                  <rect x="3" y="4" width="18" height="16" rx="2" />
-                  <path d="M9 4v16M15 4v16" />
-                </svg>
-                {stats ? 'Focus view' : 'Show stats'}
-              </button>
-            </nav>
+              </nav>
+            )}
           </div>
         </section>
 
@@ -1553,6 +1735,63 @@ function RaceScreenBody({
           {statsPanels}
         </aside>
       </div>
+
+      {/* Phone: a tab bar under it all, like a native app. The same controls as the desktop
+          bar (same names), so a tap opens the panel in the sheet; tapping it again closes it
+          back to the standings. */}
+      {phone && (
+        <nav
+          aria-label="Controls"
+          className="relative z-30 grid shrink-0 grid-cols-6 border-t border-[var(--glass-edge)] bg-[#0B0F11] pb-[max(env(safe-area-inset-bottom),4px)]"
+        >
+          {(
+            [
+              ['radio', 'Radio', 'Team radio', false],
+              ['plan', 'Plan', planLabel, !state.plan.active],
+              ['standings', 'Standings', 'Standings', false],
+              ['car', 'Car', 'Car', false],
+              ['calls', 'Calls', 'Calls', false],
+              ['log', 'Log', 'Radio', false],
+            ] as Array<[Panel, string, string, boolean]>
+          ).map(([id, label, name, off]) => {
+            const on = panelOpen === id || (id === 'standings' && !panelOpen && !callUp);
+            const nextStop =
+              id === 'plan'
+                ? state.plan.active?.stops.find((st) => st.lap > state.race.lap)
+                : undefined;
+            return (
+              <button
+                key={id}
+                type="button"
+                aria-label={name}
+                aria-pressed={panelOpen === id}
+                data-tour={id === 'radio' ? 'radio' : id === 'standings' ? 'stats' : undefined}
+                disabled={planning || paused || off}
+                onClick={() => toggle2(id)}
+                className={`relative flex min-w-0 flex-col items-center justify-center gap-0.5 pt-2 pb-1.5 text-[10.5px] font-semibold tracking-wide transition-colors disabled:opacity-35 ${
+                  on ? 'text-white' : 'text-[#7F8985]'
+                }`}
+              >
+                {on && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute top-0 h-[2px] w-7 rounded-full bg-[var(--you)]"
+                  />
+                )}
+                <span className={on ? 'text-[var(--you)]' : ''}>
+                  {id === 'radio' ? <RadioMark size={20} /> : <TabIcon name={id} />}
+                </span>
+                <span className="max-w-full truncate">
+                  {label}
+                  {nextStop ? (
+                    <span className="mono text-[9.5px] text-[var(--muted)]"> L{nextStop.lap}</span>
+                  ) : null}
+                </span>
+              </button>
+            );
+          })}
+        </nav>
+      )}
     </main>
   );
 }

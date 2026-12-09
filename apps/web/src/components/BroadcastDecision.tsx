@@ -230,7 +230,7 @@ export function BroadcastDecision({
         </div>
       ) : (
         <div
-          className={`grid grid-cols-2 gap-2 ${top.length >= 4 ? 'md:grid-cols-4' : top.length === 3 ? 'md:grid-cols-3' : ''}`}
+          className={`grid grid-cols-1 gap-2 sm:grid-cols-2 ${top.length >= 4 ? 'md:grid-cols-4' : top.length === 3 ? 'md:grid-cols-3' : ''}`}
         >
           {top.map((t, i) => (
             <button

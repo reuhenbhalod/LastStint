@@ -1110,3 +1110,24 @@ li:nth-child(even) > .hb-stamp-earned {
     opacity: 0;
   }
 }
+
+/* Phone race sheet (mobile-race): the sheet is the panel, so the cards inside it drop their
+   own frame instead of drawing a card inside a card. */
+@media (max-width: 767.98px) {
+  .race-sheet .sheet-call .call-plate:not(.pit-board) {
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    box-shadow: inset 3px 0 0 var(--accent);
+    padding: 0.25rem 0.25rem 0.5rem 1rem;
+  }
+  .race-sheet .sheet-panel .card {
+    border: 0;
+    background: transparent;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    padding: 0.25rem;
+  }
+}
