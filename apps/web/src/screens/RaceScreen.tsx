@@ -944,13 +944,27 @@ function RaceScreenBody({
     (!!headsUp && racing && headsUpSeen !== headsUp.lap) ||
     replanUp ||
     (!!quick && racing);
-  // A call gets more of the screen (the map keeps at least a third).
-  const mapH = Math.round(
-    Math.min(
-      raceBox.h * (callUp ? 0.42 : 0.6),
-      Math.max(raceBox.h * 0.34, (raceBox.w - 16) / aspect + 56),
-    ),
-  );
+  // A call's sheet fits the call (a short quick call leaves the map big); a long one gets up to
+  // two thirds of the screen and scrolls. Panels and the standings keep the map at full width.
+  const [callH, setCallH] = useState(0);
+  const callObs = useRef<ResizeObserver | null>(null);
+  const callContent = useCallback((el: HTMLDivElement | null) => {
+    callObs.current?.disconnect();
+    callObs.current = null;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const read = () => setCallH(el.offsetHeight);
+    callObs.current = new ResizeObserver(read);
+    callObs.current.observe(el);
+    read();
+  }, []);
+  const SHEET_CHROME = 26; // the grabber above the call and the padding under it
+  const mapH = callUp
+    ? Math.round(
+        Math.max(raceBox.h * 0.34, raceBox.h - Math.min(raceBox.h * 0.66, callH + SHEET_CHROME)),
+      )
+    : Math.round(
+        Math.min(raceBox.h * 0.6, Math.max(raceBox.h * 0.34, (raceBox.w - 16) / aspect + 56)),
+      );
   const sheetH = Math.max(0, raceBox.h - mapH);
   const planLabel = (() => {
     const a = state.plan.active;
@@ -1572,7 +1586,7 @@ function RaceScreenBody({
                     data-tour="call"
                     className="sheet-call bc-slide min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-3"
                   >
-                    {call}
+                    <div ref={callContent}>{call}</div>
                   </div>
                 ) : dockOpen && shown ? (
                   <div
@@ -1754,7 +1768,7 @@ function RaceScreenBody({
               ['log', 'Log', 'Radio', false],
             ] as Array<[Panel, string, string, boolean]>
           ).map(([id, label, name, off]) => {
-            const on = panelOpen === id || (id === 'standings' && !panelOpen && !callUp);
+            const on = !callUp && (panelOpen === id || (id === 'standings' && !panelOpen));
             const nextStop =
               id === 'plan'
                 ? state.plan.active?.stops.find((st) => st.lap > state.race.lap)
