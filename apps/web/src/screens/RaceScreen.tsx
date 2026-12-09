@@ -958,13 +958,17 @@ function RaceScreenBody({
     read();
   }, []);
   const SHEET_CHROME = 26; // the grabber above the call and the padding under it
-  const mapH = callUp
-    ? Math.round(
-        Math.max(raceBox.h * 0.34, raceBox.h - Math.min(raceBox.h * 0.66, callH + SHEET_CHROME)),
-      )
-    : Math.round(
-        Math.min(raceBox.h * 0.6, Math.max(raceBox.h * 0.34, (raceBox.w - 16) / aspect + 56)),
-      );
+  const mapH =
+    callUp && !dockOpen
+      ? Math.round(
+          Math.max(raceBox.h * 0.34, raceBox.h - Math.min(raceBox.h * 0.66, callH + SHEET_CHROME)),
+        )
+      : Math.round(
+          Math.min(
+            raceBox.h * (callUp ? 0.42 : 0.6),
+            Math.max(raceBox.h * 0.34, (raceBox.w - 16) / aspect + 56),
+          ),
+        );
   const sheetH = Math.max(0, raceBox.h - mapH);
   const planLabel = (() => {
     const a = state.plan.active;
@@ -1519,7 +1523,10 @@ function RaceScreenBody({
                 )}
               </div>
               {cardShown && (
-                <div className="bc-slide absolute bottom-2 left-2 z-20 md:bottom-3 md:left-3">
+                <div
+                  className="bc-slide absolute bottom-2 left-2 z-20 md:bottom-3 md:left-3"
+                  style={phone ? { bottom: stackH + 8 } : undefined}
+                >
                   {driverCard}
                 </div>
               )}
@@ -1580,38 +1587,31 @@ function RaceScreenBody({
                   aria-hidden="true"
                   className="mx-auto mt-2 mb-1 h-1 w-9 shrink-0 rounded-full bg-white/20"
                 />
-                {call ? (
-                  <div
-                    key={callKey}
-                    data-tour="call"
-                    className="sheet-call bc-slide min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-3"
-                  >
-                    <div ref={callContent}>{call}</div>
-                  </div>
-                ) : dockOpen && shown ? (
-                  <div
-                    key={shown}
-                    className="sheet-panel min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-3"
-                  >
-                    {panelBody(shown)}
-                  </div>
-                ) : (
-                  <div
-                    data-tour="leaders"
-                    className="sheet-panel min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-3"
-                  >
-                    <div className="flex items-baseline justify-between px-1 pb-2">
-                      <span className="eyebrow flex items-center gap-1.5">
-                        <TimingMark size={14} className="text-[var(--you)]" />
-                        Lap {shownLap}
-                      </span>
-                      <span className="mono text-[11px] font-semibold text-[var(--muted)]">
-                        {lapsLeft} to go
-                      </span>
+                <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain px-3 pb-3">
+                  {call && (
+                    <div key={callKey} data-tour="call" className="sheet-call bc-slide shrink-0">
+                      <div ref={callContent}>{call}</div>
                     </div>
-                    {tower}
-                  </div>
-                )}
+                  )}
+                  {dockOpen && shown ? (
+                    <div key={shown} className="sheet-panel shrink-0">
+                      {panelBody(shown)}
+                    </div>
+                  ) : call ? null : (
+                    <div data-tour="leaders" className="sheet-panel shrink-0">
+                      <div className="flex items-baseline justify-between px-1 pb-2">
+                        <span className="eyebrow flex items-center gap-1.5">
+                          <TimingMark size={14} className="text-[var(--you)]" />
+                          Lap {shownLap}
+                        </span>
+                        <span className="mono text-[11px] font-semibold text-[var(--muted)]">
+                          {lapsLeft} to go
+                        </span>
+                      </div>
+                      {tower}
+                    </div>
+                  )}
+                </div>
               </div>
             ) : (
               <>
