@@ -346,7 +346,8 @@ test.describe('the top bar and the control bar', () => {
     await one.click();
     await expect(one).toHaveAttribute('aria-pressed', 'true');
 
-    const follow = controls(page).getByRole('button', { name: 'Follow car' });
+    // On a laptop it's in the control bar; on a phone it floats over the map.
+    const follow = page.getByRole('button', { name: 'Follow car', exact: true });
     await expect(follow).toHaveAttribute('aria-pressed', 'false');
     await follow.click();
     await expect(follow).toHaveAttribute('aria-pressed', 'true');
@@ -382,7 +383,7 @@ test.describe('the top bar and the control bar', () => {
     await expect(page.getByRole('region', { name: 'Leaders' })).toBeVisible();
   });
 
-  test('the plan pill on a no-stop plan opens and closes the plan', async ({ page }) => {
+  test('the plan pill on a no-stop plan opens and closes the plan', async ({ page }, info) => {
     await openDaily(page, model);
     await startRace(page, 'A');
     const pill = controls(page).getByRole('button', { name: 'Plan · to the flag' });
@@ -391,6 +392,13 @@ test.describe('the top bar and the control bar', () => {
     await expect(pill).toHaveAttribute('aria-pressed', 'true');
     const bar = page.getByRole('region', { name: 'Race plan' });
     await expect(bar).toContainText(/flag/i);
+    if (info.project.name !== 'desktop') {
+      // On a phone the plan opens in the sheet under the map, and the tab closes it again.
+      await pill.click();
+      await expect(pill).toHaveAttribute('aria-pressed', 'false');
+      await expect(bar).toHaveCount(0);
+      return;
+    }
     // The dock slides up open, and folds away again (its panel stays until the next one).
     const dock = bar.locator('xpath=ancestor::div[contains(@class, "grid")][1]');
     await expect(dock).toHaveAttribute('style', /grid-template-rows: 1fr/);
@@ -534,7 +542,11 @@ test.describe('the cars on the map and in the towers', () => {
     await expect(page.getByLabel('Oscar Piastri details')).toHaveCount(0);
   });
 
-  test('a leaders row opens its driver', async ({ page }) => {
+  test('a leaders row opens its driver', async ({ page }, info) => {
+    test.skip(
+      info.project.name !== 'desktop',
+      'a phone shows the standings in the sheet under the map, not the leaders over it',
+    );
     await openDaily(page, model);
     await startRace(page, 'B');
     const leaders = page.getByRole('region', { name: 'Leaders' });

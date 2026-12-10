@@ -737,7 +737,10 @@ test.describe('race controls', () => {
         await close.click({ timeout: 3000 });
       });
     }
-    const leaders = page.getByRole('region', { name: 'Leaders' });
+    // The leaders over the map on a wide screen; on a phone, the standings in the sheet under it.
+    const leaders = desktop()
+      ? page.getByRole('region', { name: 'Leaders' })
+      : page.getByRole('list', { name: 'Standings' });
     await whileRacing(page, async () => {
       await leaders.getByRole('button', { name: /VER/ }).click({ timeout: 3000 });
       await expect(details).toContainText('Red Bull Racing · Your driver', { timeout: 3000 });
