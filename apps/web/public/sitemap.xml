@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url><loc>https://laststint.com/</loc><changefreq>daily</changefreq><priority>1.0</priority></url>
+  <url><loc>https://laststint.com/eras</loc><changefreq>weekly</changefreq><priority>0.8</priority></url>
+  <url><loc>https://laststint.com/gauntlet</loc><changefreq>weekly</changefreq><priority>0.8</priority></url>
+  <url><loc>https://laststint.com/tutorial</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://laststint.com/credits</loc><changefreq>yearly</changefreq><priority>0.3</priority></url>
+  <url><loc>https://laststint.com/privacy</loc><changefreq>yearly</changefreq><priority>0.2</priority></url>
+  <url><loc>https://laststint.com/terms</loc><changefreq>yearly</changefreq><priority>0.2</priority></url>
+</urlset>

@@ -1,0 +1,6 @@
+# laststint.com: everything is open to crawlers except the owner's admin page.
+User-agent: *
+Disallow: /admin
+Disallow: /api/
+
+Sitemap: https://laststint.com/sitemap.xml
