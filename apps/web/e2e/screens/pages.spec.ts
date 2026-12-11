@@ -124,8 +124,8 @@ test.describe('tutorial', () => {
     await expect(page).toHaveURL('/');
     // The tutorial race posted its start and finish (docs/admin-tracking-spec.md T3).
     expect(sent.races()).toEqual(['start:tutorial', 'finish:tutorial']);
-    // A call ping per decision the coach walked through.
-    expect(sent.calls()).toEqual(Array(4).fill('call:tutorial'));
+    // A call ping per call answered.
+    expect(sent.calls()).toEqual(Array(answered.length).fill('call:tutorial'));
     expect(await page.evaluate((k) => localStorage.getItem(k), DONE_KEY)).toBe('1');
   });
 

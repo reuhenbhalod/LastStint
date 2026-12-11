@@ -1,9 +1,10 @@
 // A race's pings (docs/admin-tracking-spec.md T3, data/track.ts). A start is the phase going
-// into `racing` (or a first-lap `decision`) from the intro or the plan; a call is a decision
-// answered (the phase leaving `decision` for the race or its end); a finish the phase going from
-// the race into `finished` (or a later phase, if a render skipped it). Each is sent once per
+// into `racing` (or a first-lap `decision`) from the intro or the plan; a finish the phase going
+// from the race into `finished` (or a later phase, if a render skipped it). Each is sent once per
 // transition seen on this page load, from an effect after the change has rendered. A race
-// restored mid-way after a reload (no previous phase, already racing) sends a resume.
+// restored mid-way after a reload (no previous phase, already racing) sends a resume. A call is
+// a moment answered: the race's resolved count going up (not the phase, which can leave and
+// re-enter `decision` without an answer); a count already there on a restore isn't sent again.
 
 import type { RoomPhase } from '@laststint/sim';
 import { useEffect, useRef } from 'react';
@@ -19,19 +20,14 @@ export function raceEvent(prev: Phase | undefined, next: Phase | undefined): Rac
   // A render can skip a phase (a call on the first lap, a quick submit), so the step after is
   // accepted too.
   if (before && (next === 'racing' || next === 'decision')) return 'start';
-  const ended = next === 'finished' || next === 'submitting' || next === 'results';
-  // A call answered: the decision gives way to the race (or, on the last call, its end; that
-  // transition is also the finish, so the call goes first, below).
-  if (prev === 'decision' && next === 'racing') return 'call';
-  if (running && ended) return 'finish';
+  if (running && (next === 'finished' || next === 'submitting' || next === 'results'))
+    return 'finish';
   return null;
 }
 
-/** A last call that ends the race: both pings, the call first. */
-export function raceEvents(prev: Phase | undefined, next: Phase | undefined): RaceKind[] {
-  const e = raceEvent(prev, next);
-  if (e === 'finish' && prev === 'decision') return ['call', 'finish'];
-  return e ? [e] : [];
+/** The calls to send: how far the resolved count rose (none on the first count seen, or a drop). */
+export function newCalls(prev: number | undefined, next: number | undefined): number {
+  return prev === undefined || next === undefined ? 0 : Math.max(0, next - prev);
 }
 
 export function versusEvent(
@@ -52,28 +48,39 @@ export function dailyMode(source: RaceSource | undefined): 'daily' | 'practice' 
 function useTransition<P extends string>(
   mode: TrackMode | undefined,
   phase: P | undefined,
-  events: (prev: P | undefined, next: P | undefined) => RaceKind[],
+  event: (prev: P | undefined, next: P | undefined) => RaceKind | null,
 ) {
   const prev = useRef<P | undefined>(undefined);
   useEffect(() => {
     const before = prev.current;
     prev.current = phase;
     if (!mode) return;
-    for (const e of events(before, phase)) trackRace(e, mode);
-  }, [mode, phase, events]);
+    const e = event(before, phase);
+    if (e) trackRace(e, mode);
+  }, [mode, phase, event]);
 }
 
-/** Start, call, finish and resume pings for a race played with useGame. */
-export function useRaceTracking(mode: TrackMode | undefined, phase: Phase | undefined): void {
-  useTransition(mode, phase, raceEvents);
+/**
+ * Start, call, finish and resume pings for a race played with useGame. `resolved` is the race's
+ * answered moments (state.resolved.length).
+ */
+export function useRaceTracking(
+  mode: TrackMode | undefined,
+  phase: Phase | undefined,
+  resolved?: number,
+): void {
+  // Calls first: a last answer and the flag can land in one render.
+  const prev = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    const before = prev.current;
+    prev.current = resolved;
+    if (!mode) return;
+    for (let i = newCalls(before, resolved); i > 0; i--) trackRace('call', mode);
+  }, [mode, resolved]);
+  useTransition(mode, phase, raceEvent);
 }
-
-const versusEvents = (prev: RoomPhase | undefined, next: RoomPhase | undefined): RaceKind[] => {
-  const e = versusEvent(prev, next);
-  return e ? [e] : [];
-};
 
 /** Start and finish pings for a Versus match. */
 export function useVersusTracking(phase: RoomPhase | undefined): void {
-  useTransition('versus', phase, versusEvents);
+  useTransition('versus', phase, versusEvent);
 }

@@ -76,9 +76,7 @@ afterEach(() => {
 describe('POST /api/events', () => {
   it('stores a call and a resume, each with its mode', async () => {
     for (const kind of ['call', 'resume'])
-      expect((await ping({ anonId: ids.a, kind, mode: 'eras', device: 'phone' })).status).toBe(
-        204,
-      );
+      expect((await ping({ anonId: ids.a, kind, mode: 'eras', device: 'phone' })).status).toBe(204);
     expect((await ping({ anonId: ids.a, kind: 'call', device: 'phone' })).status).toBe(400);
     const r = await rows();
     expect(r.map((x) => [x.kind, x.mode])).toEqual([
