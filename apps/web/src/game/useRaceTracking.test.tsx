@@ -11,9 +11,8 @@ vi.mock('../data/track.js', () => ({
   trackRace: (kind: string, mode: string) => sent.push([kind, mode]),
 }));
 
-const { dailyMode, raceEvent, useRaceTracking, useVersusTracking, versusEvent } = await import(
-  './useRaceTracking.js'
-);
+const { dailyMode, raceEvent, raceEvents, useRaceTracking, useVersusTracking, versusEvent } =
+  await import('./useRaceTracking.js');
 
 beforeEach(() => {
   sent.length = 0;
@@ -29,7 +28,7 @@ describe('raceEvent', () => {
     'submitting',
     'results',
   ];
-  it('starts from the intro or plan into the race, finishes from the race into the flag or later', () => {
+  it('starts from the intro or plan into the race, calls out of a decision, finishes from the race into the flag or later', () => {
     const got: string[] = [];
     for (const a of phases)
       for (const b of phases) {
@@ -42,6 +41,7 @@ describe('raceEvent', () => {
         'intro>decision:start',
         'planning>racing:start',
         'planning>decision:start',
+        'decision>racing:call',
         'racing>finished:finish',
         'racing>submitting:finish',
         'racing>results:finish',
@@ -50,8 +50,18 @@ describe('raceEvent', () => {
         'decision>results:finish',
       ].sort(),
     );
-    expect(raceEvent(undefined, 'racing')).toBeNull();
+    expect(raceEvent(undefined, 'racing')).toBe('resume');
+    expect(raceEvent(undefined, 'decision')).toBe('resume');
+    expect(raceEvent(undefined, 'intro')).toBeNull();
+    expect(raceEvent(undefined, 'results')).toBeNull();
     expect(raceEvent('racing', undefined)).toBeNull();
+  });
+
+  it('a last call that ends the race is a call, then the finish', () => {
+    expect(raceEvents('decision', 'finished')).toEqual(['call', 'finish']);
+    expect(raceEvents('racing', 'finished')).toEqual(['finish']);
+    expect(raceEvents('decision', 'racing')).toEqual(['call']);
+    expect(raceEvents('intro', 'planning')).toEqual([]);
   });
 });
 
@@ -77,7 +87,7 @@ describe('dailyMode', () => {
 });
 
 describe('useRaceTracking', () => {
-  it('sends one start and one finish over a whole race', () => {
+  it('sends a start, each call and a finish over a whole race', () => {
     const { rerender } = renderHook(
       ({ phase }: { phase: Phase | undefined }) => useRaceTracking('daily', phase),
       { initialProps: { phase: undefined as Phase | undefined } },
@@ -88,6 +98,7 @@ describe('useRaceTracking', () => {
       'racing',
       'decision',
       'racing',
+      'decision',
       'finished',
       'submitting',
       'results',
@@ -95,19 +106,24 @@ describe('useRaceTracking', () => {
       rerender({ phase });
     expect(sent).toEqual([
       ['start', 'daily'],
+      ['call', 'daily'],
+      ['call', 'daily'],
       ['finish', 'daily'],
     ]);
   });
 
-  it('a race restored mid-way sends nothing for the restore, then its finish', () => {
+  it('a race restored mid-way sends a resume, then its finish', () => {
     const { rerender } = renderHook(
       ({ phase }: { phase: Phase | undefined }) => useRaceTracking('eras', phase),
       { initialProps: { phase: 'racing' as Phase | undefined } },
     );
     rerender({ phase: 'racing' });
-    expect(sent).toEqual([]);
+    expect(sent).toEqual([['resume', 'eras']]);
     rerender({ phase: 'finished' });
-    expect(sent).toEqual([['finish', 'eras']]);
+    expect(sent).toEqual([
+      ['resume', 'eras'],
+      ['finish', 'eras'],
+    ]);
   });
 
   it('a restored result sends nothing', () => {

@@ -19,6 +19,7 @@ import {
   deviceName,
   filterRecent,
   getOverview,
+  playTime,
   referrerName,
   share,
   shortId,
@@ -284,7 +285,7 @@ function Recent({ o, reload }: { o: AdminOverview; reload: () => Promise<void> }
   return (
     <Section
       title="Recent players"
-      sub={`The ${o.recent.length} most recently seen, by any play or visit. Anonymous players show their leaderboard name and the start of their ID.`}
+      sub={`The ${o.recent.length} most recently seen, by any play or visit. Anonymous players show their leaderboard name and the start of their ID. Calls are decisions made in races; Time is an estimate from their activity (both fuller from Dec 11, 2026).`}
       right={
         <div className="flex flex-wrap gap-1.5">
           {(Object.keys(FILTER_LABELS) as RecentFilter[]).map((f) => (
@@ -313,10 +314,12 @@ function Recent({ o, reload }: { o: AdminOverview; reload: () => Promise<void> }
           'First seen',
           'Last seen',
           ...MODES.map((m) => MODE_NAMES[m]),
+          'Calls',
+          'Time',
           'Country',
           'Device',
         ]}
-        text={[0, 9, 10]}
+        text={[0, 11, 12]}
         empty={filter === 'all' ? 'Nobody yet.' : 'Nobody in this group yet.'}
         rows={list.slice(0, shown).map((p) => [
           <div key="who" className="flex min-w-[11rem] flex-col items-start gap-0.5">
@@ -355,6 +358,14 @@ function Recent({ o, reload }: { o: AdminOverview; reload: () => Promise<void> }
             {shortDate(p.lastSeen)}
           </span>,
           ...MODES.map((m) => p.plays[m] || <span className="text-[var(--muted)]">0</span>),
+          p.calls || <span className="text-[var(--muted)]">0</span>,
+          <span
+            key="time"
+            className={`whitespace-nowrap ${p.minutes ? '' : 'text-[var(--muted)]'}`}
+            title="Estimated: time between this player's pings, counting gaps up to 30 minutes"
+          >
+            {playTime(p.minutes ?? 0)}
+          </span>,
           p.country ? countryName(p.country) : '—',
           p.device ? deviceName(p.device) : '—',
         ])}

@@ -124,6 +124,8 @@ test.describe('tutorial', () => {
     await expect(page).toHaveURL('/');
     // The tutorial race posted its start and finish (docs/admin-tracking-spec.md T3).
     expect(sent.races()).toEqual(['start:tutorial', 'finish:tutorial']);
+    // A call ping per decision the coach walked through.
+    expect(sent.calls()).toEqual(Array(4).fill('call:tutorial'));
     expect(await page.evaluate((k) => localStorage.getItem(k), DONE_KEY)).toBe('1');
   });
 
@@ -254,7 +256,7 @@ test.describe('tutorial', () => {
 
 test.describe('legal and credits', () => {
   for (const [path, heading, updated] of [
-    ['/privacy', 'Privacy policy', '4 December 2026'],
+    ['/privacy', 'Privacy policy', '11 December 2026'],
     ['/terms', 'Terms of use', '6 November 2026'],
     ['/credits', 'Credits', '8 November 2026'],
   ] as const) {
