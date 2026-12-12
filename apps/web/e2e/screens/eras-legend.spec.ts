@@ -92,9 +92,11 @@ test('the race screen at Legend: the bar, the views, the radio and a car', async
     await expect(sound).not.toHaveAttribute('aria-pressed', was ?? '');
     await sound.click();
   }
-  await pill('Follow car').click();
-  await expect(pill('Follow car')).toHaveAttribute('aria-pressed', 'true');
-  await pill('Follow car').click();
+  // (On a phone it floats over the map, not in the bar.)
+  const follow = page.getByRole('button', { name: 'Follow car', exact: true });
+  await follow.click();
+  await expect(follow).toHaveAttribute('aria-pressed', 'true');
+  await follow.click();
   // A car on the map, and a leaders row.
   const dot = page.getByRole('button', { name: 'SENA: details', exact: true });
   await dot.focus();

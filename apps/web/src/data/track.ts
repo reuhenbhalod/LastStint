@@ -60,9 +60,12 @@ export function stripCampaign(
   }
 }
 
+/** A race's events: started, a call made (a decision answered), finished, or picked up mid-way. */
+export type RaceKind = 'start' | 'call' | 'finish' | 'resume';
+
 export interface Ping {
   anonId: string;
-  kind: 'visit' | 'start' | 'finish';
+  kind: 'visit' | RaceKind;
   mode?: TrackMode;
   page?: string;
   device: Device;
@@ -163,8 +166,8 @@ export function trackVisit(page: string): void {
   }
 }
 
-/** A race's start or finish. */
-export function trackRace(kind: 'start' | 'finish', mode: TrackMode): void {
+/** A race's start, call, finish or resume. */
+export function trackRace(kind: RaceKind, mode: TrackMode): void {
   try {
     send({ anonId: anonId(), kind, mode, device: device() });
   } catch {

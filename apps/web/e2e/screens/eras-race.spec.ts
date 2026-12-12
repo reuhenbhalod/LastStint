@@ -307,7 +307,8 @@ test('the views: stats or the phone’s tabs, follow car and the plan', async ({
     await expect(pill(page, 'Standings')).toBeHidden();
   }
   // Follow car: the camera moves with your car, kept for the next race on this device.
-  const follow = pill(page, 'Follow car');
+  // (On a phone it floats over the map, not in the bar.)
+  const follow = page.getByRole('button', { name: 'Follow car', exact: true });
   await toggles(follow);
   expect(await page.evaluate(() => localStorage.getItem('pitwall.follow-camera'))).toBe('on');
   await toggles(follow);
@@ -361,7 +362,14 @@ test('every car’s details, from the map and the towers', async ({ page }) => {
   await expect(card).toHaveCount(0);
 
   // A row of the leaders (focus view) and, on a computer, of the timing tower (stats view).
-  await page.getByRole('region', { name: 'Leaders' }).getByRole('button').first().click();
+  // (On a phone the leaders are the sheet's standings.)
+  await (isPhone(page)
+    ? page.getByRole('list', { name: 'Standings' })
+    : page.getByRole('region', { name: 'Leaders' })
+  )
+    .getByRole('button')
+    .first()
+    .click();
   await expect(card).toBeVisible();
   await close.click();
   if (isPhone(page)) return; // the phone's standings tab: the next test
