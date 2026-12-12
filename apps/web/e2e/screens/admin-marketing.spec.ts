@@ -671,7 +671,10 @@ test('subreddits: the registry, never and modmail-first; the owner toggles never
   const asked = nextDialog(page, true);
   await subs.getByRole('button', { name: 'Allow r/f1game' }).click();
   expect(await asked).toContain('Allow r/f1game again?');
-  await expect(subs.getByRole('button', { name: 'Never r/f1game' })).toBeVisible();
+  // And back to never (declined here: it asks first).
+  const again = nextDialog(page, false);
+  await subs.getByRole('button', { name: 'Never r/f1game' }).click();
+  expect(await again).toContain('Never post in r/f1game?');
   expect(api.last('PATCH', '/api/admin/marketing/subreddits/f1game')).toEqual({ never: false });
 });
 
