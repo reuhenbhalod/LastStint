@@ -499,10 +499,14 @@ test('reddit removal checks: due items, still live, mark removed (asks first), t
   await expect(rd1).toContainText('due a check');
   await expect(rd2).not.toContainText('due a check');
   await expect(rd2.getByRole('button', { name: 'Still live' })).toHaveCount(0);
-  await expect(rd1.getByRole('link', { name: 'Open on Reddit' })).toHaveAttribute(
+  const onReddit = rd1.getByRole('link', { name: 'Open on Reddit' });
+  await expect(onReddit).toHaveAttribute(
     'href',
     'https://www.reddit.com/r/formulaone/comments/rd1/x/',
   );
+  await expect(onReddit).toHaveAttribute('target', '_blank');
+  const [tab] = await Promise.all([page.waitForEvent('popup'), onReddit.click()]);
+  await tab.close();
 
   await rd3.getByRole('button', { name: 'Still live' }).click();
   await expect(rd3.getByText('Checked: still live')).toBeVisible();
@@ -690,4 +694,72 @@ test('the run’s own account: only the Marketing tab, no owner buttons', async 
     section(page, 'Subreddits').getByRole('button', { name: /^(Allow|Never) r\// }),
   ).toHaveCount(0);
   await expect(section(page, 'Run').getByRole('button', { name: 'Start run' })).toBeVisible();
+});
+
+test('the rest of the forms and lists: contact filter and fields, a link post ratio, subreddit links and never', async ({
+  page,
+}) => {
+  const api = await fakeAdmin(page);
+  await signIn(page);
+  await open(page);
+  const popup = async (link: ReturnType<Page['getByRole']>, href: string) => {
+    await expect(link).toHaveAttribute('href', href);
+    await expect(link).toHaveAttribute('target', '_blank');
+    const [tab] = await Promise.all([page.waitForEvent('popup'), link.click()]);
+    await tab.close();
+  };
+
+  // The contacts list: filtered by status, and a contact's channel opens.
+  const contacts = section(page, 'Contacts');
+  const status = contacts.getByLabel('Contact status');
+  await status.selectOption('ready');
+  await expect(contacts.getByRole('group', { name: 'Contact Has Email' })).toBeVisible();
+  await expect(contacts.getByRole('group', { name: 'Contact Bo Laps' })).toHaveCount(0);
+  await status.selectOption('all');
+  await expect(contacts.getByRole('group', { name: 'Contact Bo Laps' })).toBeVisible();
+  await popup(contacts.getByRole('link', { name: 'Has Email' }), 'https://www.youtube.com/@has');
+
+  // Add contact: the optional fields are sent too.
+  const add = section(page, 'Add contact');
+  await add.getByLabel('Channel URL (https://…)').fill('https://www.youtube.com/@pitwallpod');
+  await add.getByLabel('Name (a seeded creator: the exact same name)').fill('Pit Wall Pod');
+  await add.getByLabel('Subscribers (optional)').fill('12000');
+  await add.getByLabel('Fit 1-5 (5: makes F1 strategy content regularly)').fill('4');
+  await add.getByLabel('Focus (one line, optional)').fill('Race strategy breakdowns');
+  await add.getByLabel('Hook: what you’d reference (optional)').fill('Their Monaco undercut video');
+  await add.getByLabel('Recent video titles, exactly, one per line').fill('Monaco, explained');
+  await add.getByLabel('Notes (optional)').fill('Found through search.');
+  await add.getByRole('button', { name: 'Add contact' }).click();
+  await expect(add.getByText(/^Added Pit Wall Pod/)).toBeVisible();
+  expect(api.state.marketing.added?.at(-1)).toMatchObject({
+    name: 'Pit Wall Pod',
+    focus: 'Race strategy breakdowns',
+    hook: 'Their Monaco undercut video',
+    notes: 'Found through search.',
+  });
+
+  // A Reddit comment with a link takes its own-content ratio.
+  const form = page.getByRole('form', { name: 'New draft' });
+  await form.getByLabel('Draft platform').selectOption('reddit');
+  await form.getByLabel('Draft kind').selectOption('reddit_comment');
+  const ratio = form.getByLabel('Own-content ratio (0 to 1, needed with a link)');
+  await ratio.fill('0.1');
+  await expect(ratio).toHaveValue('0.1');
+
+  // Subreddits: each name opens its rules; Never asks first (declined here, so nothing changes).
+  const subs = section(page, 'Subreddits');
+  await popup(
+    subs.getByRole('link', { name: 'r/formula1' }),
+    'https://www.reddit.com/r/formula1/about/rules',
+  );
+  await popup(
+    subs.getByRole('link', { name: 'r/f1game' }),
+    'https://www.reddit.com/r/f1game/about/rules',
+  );
+  for (const name of ['formula1', 'formulaone']) {
+    const asked = nextDialog(page, false);
+    await subs.getByRole('button', { name: `Never r/${name}` }).click();
+    expect(await asked).toContain(`Never post in r/${name}?`);
+  }
+  expect(api.calls('PATCH', '/api/admin/marketing/subreddits/formula1')).toHaveLength(0);
 });
