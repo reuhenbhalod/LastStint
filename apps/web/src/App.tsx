@@ -115,8 +115,12 @@ function Game() {
   useEffect(() => {
     if (phase === 'intro' || phase === 'racing') setFlagDone(false);
   }, [phase]);
-  // Start and finish pings (docs/admin-tracking-spec.md T3): a live daily, or practice.
-  useRaceTracking(game.state ? dailyMode(game.state.meta.source) : undefined, phase);
+  // Start, call and finish pings (docs/admin-tracking-spec.md T3): a live daily, or practice.
+  useRaceTracking(
+    game.state ? dailyMode(game.state.meta.source) : undefined,
+    phase,
+    game.state?.resolved?.length,
+  );
   // A submitted run adds to the streak.
   const submitted = game.state?.submission.status;
   const { refresh } = account;

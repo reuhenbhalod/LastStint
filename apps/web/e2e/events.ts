@@ -5,7 +5,7 @@ import type { Page } from '@playwright/test';
 
 export interface SentPing {
   anonId: string;
-  kind: 'visit' | 'start' | 'finish';
+  kind: 'visit' | 'start' | 'finish' | 'call' | 'resume';
   mode?: string;
   page?: string;
   device: string;
@@ -30,7 +30,15 @@ export function recordPings(page: Page) {
   return {
     pings,
     raw,
-    /** The kind:mode of each start and finish, in order. */
-    races: () => pings.filter((p) => p.kind !== 'visit').map((p) => `${p.kind}:${p.mode}`),
+    /** Starts and finishes, in order (calls and resumes are in calls()). */
+    races: () =>
+      pings
+        .filter((p) => p.kind === 'start' || p.kind === 'finish')
+        .map((p) => `${p.kind}:${p.mode}`),
+    /** Calls (a decision answered) and resumes, in order. */
+    calls: () =>
+      pings
+        .filter((p) => p.kind === 'call' || p.kind === 'resume')
+        .map((p) => `${p.kind}:${p.mode}`),
   };
 }

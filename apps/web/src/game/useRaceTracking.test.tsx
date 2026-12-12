@@ -11,9 +11,8 @@ vi.mock('../data/track.js', () => ({
   trackRace: (kind: string, mode: string) => sent.push([kind, mode]),
 }));
 
-const { dailyMode, raceEvent, useRaceTracking, useVersusTracking, versusEvent } = await import(
-  './useRaceTracking.js'
-);
+const { dailyMode, newCalls, raceEvent, useRaceTracking, useVersusTracking, versusEvent } =
+  await import('./useRaceTracking.js');
 
 beforeEach(() => {
   sent.length = 0;
@@ -50,8 +49,19 @@ describe('raceEvent', () => {
         'decision>results:finish',
       ].sort(),
     );
-    expect(raceEvent(undefined, 'racing')).toBeNull();
+    expect(raceEvent(undefined, 'racing')).toBe('resume');
+    expect(raceEvent(undefined, 'decision')).toBe('resume');
+    expect(raceEvent(undefined, 'intro')).toBeNull();
+    expect(raceEvent(undefined, 'results')).toBeNull();
     expect(raceEvent('racing', undefined)).toBeNull();
+  });
+
+  it('calls: how far the resolved count rose, none on the first count or a drop', () => {
+    expect(newCalls(undefined, 3)).toBe(0);
+    expect(newCalls(0, undefined)).toBe(0);
+    expect(newCalls(0, 1)).toBe(1);
+    expect(newCalls(1, 3)).toBe(2);
+    expect(newCalls(3, 0)).toBe(0);
   });
 });
 
@@ -77,37 +87,55 @@ describe('dailyMode', () => {
 });
 
 describe('useRaceTracking', () => {
-  it('sends one start and one finish over a whole race', () => {
+  it('sends a start, each call and a finish over a whole race', () => {
     const { rerender } = renderHook(
-      ({ phase }: { phase: Phase | undefined }) => useRaceTracking('daily', phase),
-      { initialProps: { phase: undefined as Phase | undefined } },
+      ({ phase, resolved }: { phase: Phase | undefined; resolved?: number }) =>
+        useRaceTracking('daily', phase, resolved),
+      {
+        initialProps: {
+          phase: undefined as Phase | undefined,
+          resolved: undefined as number | undefined,
+        },
+      },
     );
-    for (const phase of [
-      'intro',
-      'planning',
-      'racing',
-      'decision',
-      'racing',
-      'finished',
-      'submitting',
-      'results',
-    ] as Phase[])
-      rerender({ phase });
+    // [phase, answered]: a decision left and re-entered without an answer sends no call.
+    for (const [phase, resolved] of [
+      ['intro', 0],
+      ['planning', 0],
+      ['racing', 0],
+      ['decision', 0],
+      ['racing', 1],
+      ['decision', 1],
+      ['racing', 1],
+      ['decision', 1],
+      ['finished', 2],
+      ['submitting', 2],
+      ['results', 2],
+    ] as Array<[Phase, number]>)
+      rerender({ phase, resolved });
     expect(sent).toEqual([
       ['start', 'daily'],
+      ['call', 'daily'],
+      ['call', 'daily'],
       ['finish', 'daily'],
     ]);
   });
 
-  it('a race restored mid-way sends nothing for the restore, then its finish', () => {
+  it('a race restored mid-way sends a resume, then its finish', () => {
     const { rerender } = renderHook(
-      ({ phase }: { phase: Phase | undefined }) => useRaceTracking('eras', phase),
-      { initialProps: { phase: 'racing' as Phase | undefined } },
+      ({ phase, resolved }: { phase: Phase | undefined; resolved?: number }) =>
+        useRaceTracking('eras', phase, resolved),
+      { initialProps: { phase: 'racing' as Phase | undefined, resolved: 2 } },
     );
-    rerender({ phase: 'racing' });
-    expect(sent).toEqual([]);
-    rerender({ phase: 'finished' });
-    expect(sent).toEqual([['finish', 'eras']]);
+    // The calls answered before the reload aren't sent again.
+    rerender({ phase: 'racing', resolved: 2 });
+    expect(sent).toEqual([['resume', 'eras']]);
+    rerender({ phase: 'finished', resolved: 3 });
+    expect(sent).toEqual([
+      ['resume', 'eras'],
+      ['call', 'eras'],
+      ['finish', 'eras'],
+    ]);
   });
 
   it('a restored result sends nothing', () => {

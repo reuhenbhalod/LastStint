@@ -194,8 +194,8 @@ export function Tutorial() {
     [model],
   );
   const phase = game.state?.phase ?? 'intro';
-  // Start and finish pings (docs/admin-tracking-spec.md T3).
-  useRaceTracking('tutorial', game.state?.phase);
+  // Start, call and finish pings (docs/admin-tracking-spec.md T3).
+  useRaceTracking('tutorial', game.state?.phase, game.state?.resolved?.length);
   const lap = game.state?.race.lap ?? 0;
   const resultsShown = flagDone && phase !== 'finished' && phase !== 'submitting';
 

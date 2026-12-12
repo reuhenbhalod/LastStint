@@ -89,8 +89,8 @@ export function EraRace({
   useEffect(() => {
     if (phase === 'intro' || phase === 'racing') setFlagDone(false);
   }, [phase]);
-  // Start and finish pings (docs/admin-tracking-spec.md T3).
-  useRaceTracking('eras', phase);
+  // Start, call and finish pings (docs/admin-tracking-spec.md T3).
+  useRaceTracking('eras', phase, game.state?.resolved?.length);
   // The attempt's difficulty, for the race screen's timer and information level (8.6).
   const attempt = eraDailyOf(game.daily);
   const eras = useMemo<ErasRace | undefined>(

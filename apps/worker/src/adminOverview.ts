@@ -25,6 +25,27 @@ export const TOP_LIMIT = 12;
 export const TREND_DAYS = 30;
 /** The Campaigns table's length (the codes with the most finishers, then visitors). */
 export const CAMPAIGN_LIMIT = 50;
+/**
+ * Play time: a player's timestamps (every event, plus stored runs and rounds) are split into
+ * sessions wherever two in a row are more than SESSION_GAP_MS apart; the time is the sum of the
+ * sessions' lengths. An estimate: a lone visit counts nothing, and before call pings (Dec 2026)
+ * a race had only its start and finish, so older play reads short.
+ */
+export const SESSION_GAP_MS = 30 * 60_000;
+
+/** Estimated minutes played from one player's timestamps (ISO strings, any order). */
+export function playMinutes(times: string[]): number {
+  const t = times
+    .map((x) => Date.parse(x))
+    .filter((x) => Number.isFinite(x))
+    .sort((a, b) => a - b);
+  let ms = 0;
+  for (let i = 1; i < t.length; i++) {
+    const gap = (t[i] as number) - (t[i - 1] as number);
+    if (gap <= SESSION_GAP_MS) ms += gap;
+  }
+  return Math.round(ms / 60_000);
+}
 
 export interface OverviewWindow {
   days: 1 | 7 | 30;
@@ -92,6 +113,10 @@ export interface AdminOverview {
     firstSeen: string;
     lastSeen: string;
     plays: Record<Mode, number>;
+    /** Decisions made in races (call events; tracked from Dec 2026). */
+    calls: number;
+    /** Estimated minutes played (playMinutes). */
+    minutes: number;
     country: string | null;
     device: string | null;
   }>;
@@ -403,12 +428,14 @@ export async function adminOverview(db: D1Database, now: number): Promise<AdminO
   const keys = recentRows.map((r) => r.k);
   const plays = new Map<string, Record<Mode, number>>();
   const lastVisit = new Map<string, { country: string | null; device: string }>();
+  const callCount = new Map<string, number>();
+  const minutesOf = new Map<string, number>();
   if (keys.length) {
     const json = JSON.stringify(keys);
     // The raw IDs behind these keys: the keys themselves and the anonIds linked to them.
     const ids = `(SELECT value FROM json_each(?1) UNION SELECT anon_id FROM player_ids
                   WHERE player_id IN (SELECT value FROM json_each(?1)))`;
-    const [pr, vr] = await db.batch([
+    const [pr, vr, tr] = await db.batch([
       db
         .prepare(
           `WITH ${activity(ids)}
@@ -421,7 +448,24 @@ export async function adminOverview(db: D1Database, now: number): Promise<AdminO
            FROM events e WHERE e.kind = 'visit' AND e.anon_id IN ${ids} GROUP BY 1`,
         )
         .bind(json),
+      // Every timestamp per key, for calls and play time: the events of every kind (the
+      // activity CTE has only starts and finishes from them) and the stored plays.
+      db
+        .prepare(
+          `WITH ${activity(ids)}
+           SELECT ${KEY('e.anon_id')} AS k, e.at, e.kind FROM events e WHERE e.anon_id IN ${ids}
+           UNION ALL SELECT k, at, 'stored' FROM keyed WHERE src = 't' AND at IS NOT NULL`,
+        )
+        .bind(json),
     ]);
+    const times = new Map<string, string[]>();
+    for (const r of (tr?.results ?? []) as Array<{ k: string; at: string; kind: string }>) {
+      const t = times.get(r.k) ?? [];
+      t.push(r.at);
+      times.set(r.k, t);
+      if (r.kind === 'call') callCount.set(r.k, (callCount.get(r.k) ?? 0) + 1);
+    }
+    for (const [k, t] of times) minutesOf.set(k, playMinutes(t));
     const pc = (pr?.results ?? []) as Array<{
       k: string;
       mode: Mode;
@@ -479,6 +523,8 @@ export async function adminOverview(db: D1Database, now: number): Promise<AdminO
       firstSeen: r.first,
       lastSeen: r.last,
       plays: plays.get(r.k) ?? zeroPlays(),
+      calls: callCount.get(r.k) ?? 0,
+      minutes: minutesOf.get(r.k) ?? 0,
       country: lastVisit.get(r.k)?.country ?? null,
       device: lastVisit.get(r.k)?.device ?? null,
     })),

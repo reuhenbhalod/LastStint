@@ -35,8 +35,18 @@ export interface RecentPlayer {
   firstSeen: string;
   lastSeen: string;
   plays: Record<Mode, number>;
+  /** Decisions made in races (tracked from Dec 2026); absent from an older API. */
+  calls?: number;
+  /** Estimated minutes played; absent from an older API. */
+  minutes?: number;
   country: string | null;
   device: string | null;
+}
+
+/** Minutes as "45m" or "1h 20m"; "0m" for none. */
+export function playTime(minutes: number): string {
+  const m = Math.max(0, Math.round(minutes));
+  return m < 60 ? `${m}m` : `${Math.floor(m / 60)}h ${m % 60}m`;
 }
 
 export interface AdminOverview {

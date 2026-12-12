@@ -4,6 +4,7 @@
 // ignores every answer.
 //
 //   POST /api/events   text/plain JSON { anonId, kind, mode?, page?, device, ref?, campaign? }
+//                      kind: visit / start / finish / call / resume
 //                      -> 204 (stored, or dropped by a cap), 400 bad-request, 429 rate-limited
 //
 // Never stored: an IP address (the rate limiter reads it for that moment only), a user agent, a
@@ -21,7 +22,9 @@ import { ApiError, isAnonId } from './runs.js';
 
 export const MODES = ['daily', 'gauntlet', 'eras', 'versus', 'practice', 'tutorial'] as const;
 export type Mode = (typeof MODES)[number];
-export const KINDS = ['visit', 'start', 'finish'] as const;
+// A call is a decision made in a race (the pit-wall call answered); a resume is a race picked up
+// mid-way after a reload (the restore sends no start). Both carry the race's mode.
+export const KINDS = ['visit', 'start', 'finish', 'call', 'resume'] as const;
 export const PAGES = [
   'daily',
   'gauntlet',
@@ -108,7 +111,7 @@ export function parseEvent(body: unknown, own: string[]): EventRow {
     throw bad('body must be a JSON object');
   const b = body as Record<string, unknown>;
   if (!isAnonId(b.anonId)) throw bad('anonId must be a UUID');
-  if (!oneOf(KINDS, b.kind)) throw bad('kind must be visit, start or finish');
+  if (!oneOf(KINDS, b.kind)) throw bad('kind must be visit, start, finish, call or resume');
   if (!oneOf(DEVICES, b.device)) throw bad('device must be phone, tablet or desktop');
   if (b.kind === 'visit') {
     if (b.mode !== undefined) throw bad('a visit has no mode');
@@ -123,8 +126,8 @@ export function parseEvent(body: unknown, own: string[]): EventRow {
       campaign: cleanCampaign(b.campaign),
     };
   }
-  if (!oneOf(MODES, b.mode)) throw bad('a start or finish needs a mode');
-  // A start or finish never carries a campaign: only the visit says where someone came from.
+  if (!oneOf(MODES, b.mode)) throw bad('a race event needs a mode');
+  // A race event never carries a campaign: only the visit says where someone came from.
   return {
     anonId: b.anonId,
     kind: b.kind,

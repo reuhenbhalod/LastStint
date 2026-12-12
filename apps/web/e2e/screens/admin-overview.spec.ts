@@ -154,6 +154,18 @@ test('the recent players: filters, Show more, an account opened and closed', asy
   await recent.getByRole('button', { name: 'Open Fast Ann' }).click();
   const panel = page.getByRole('region', { name: 'Player' });
   await expect(panel.getByRole('heading', { name: 'Fast Ann' })).toBeVisible();
+  // The same player page as the Players tab: rename, clear, hide work from here too.
+  await panel.getByRole('textbox', { name: 'Display name' }).fill('Quick Ann');
+  await panel.getByRole('button', { name: 'Save name' }).click();
+  await expect(panel.getByText('Display name set to Quick Ann.')).toBeVisible();
+  await panel.getByRole('button', { name: 'Clear name' }).click();
+  await expect(panel.getByText('Display name cleared.')).toBeVisible();
+  await panel.getByRole('button', { name: 'Hide from leaderboards' }).click();
+  await expect(
+    panel.getByText('Hidden from every leaderboard. They can still play.'),
+  ).toBeVisible();
+  await panel.getByRole('button', { name: 'Show on leaderboards' }).click();
+  await expect(panel.getByText('Shown on the leaderboards again.')).toBeVisible();
   await panel.getByRole('button', { name: 'Close' }).click();
   await expect(panel).toHaveCount(0);
 });

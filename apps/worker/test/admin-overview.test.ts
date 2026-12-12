@@ -8,6 +8,7 @@ import {
   type AdminOverview,
   CAMPAIGN_LIMIT,
   RECENT_LIMIT,
+  playMinutes,
   topWithOther,
 } from '../src/adminOverview.js';
 import { addDays } from '../src/dates.js';
@@ -368,6 +369,22 @@ describe('GET /api/admin/overview', () => {
     expect(g?.plays.daily).toBe(0);
   });
 
+  it('recent players: calls counted, play time estimated from their activity', async () => {
+    const X = uuid(50);
+    await event(X, 0, 'visit', null, { time: '09:00:00' });
+    await event(X, 0, 'start', 'daily', { time: '09:01:00' });
+    await event(X, 0, 'call', 'daily', { time: '09:05:00' });
+    await event(X, 0, 'call', 'daily', { time: '09:12:00' });
+    // Over an hour later: a new session (the gap isn't counted).
+    await event(X, 0, 'resume', 'daily', { time: '10:30:00' });
+    await event(X, 0, 'call', 'daily', { time: '10:40:00' });
+    const o = await overview();
+    const x = o.recent.find((r) => r.key === X);
+    expect(x).toMatchObject({ calls: 3, minutes: 12 + 10 });
+    // A resume isn't a new play.
+    expect(x?.plays.daily).toBe(1);
+  });
+
   it('caps the recent list at 200', async () => {
     const stmts = Array.from({ length: RECENT_LIMIT + 5 }, (_, i) =>
       env.DB.prepare(
@@ -450,5 +467,22 @@ describe('the Overview campaigns (laststint-marketing spec §11.4)', () => {
     expect(c[0]).toEqual({ code: 'x-c055', visitors: 2, starters: 0, finishers: 0 });
     expect(c[1]?.code).toBe('x-c001');
     expect(c.at(-1)?.code).toBe('x-c049');
+  });
+});
+
+describe('playMinutes', () => {
+  it('sums the gaps within sessions, skipping gaps over 30 minutes', () => {
+    expect(playMinutes([])).toBe(0);
+    expect(playMinutes(['2026-12-10T12:00:00Z'])).toBe(0);
+    expect(
+      playMinutes([
+        '2026-12-10T12:20:00Z',
+        '2026-12-10T12:00:00Z', // any order
+        '2026-12-10T12:50:00Z', // 30 minutes: still the same session
+        '2026-12-10T14:00:00Z', // 70 minutes: a new one
+        '2026-12-10T14:05:00Z',
+        'not a time',
+      ]),
+    ).toBe(20 + 30 + 5);
   });
 });

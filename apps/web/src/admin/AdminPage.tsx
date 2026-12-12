@@ -13,7 +13,7 @@
 // The marketing browser run signs in with its own account (the Worker's MARKETING_RUN_EMAILS;
 // /api/admin/me says role 'run'): it sees only the Marketing tab, without the owner's buttons.
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AUTH0_ENABLED, completeLogin, idToken, login } from '../account/auth0.js';
 import { GOOGLE_CLIENT_ID, loadGoogle } from '../account/google.js';
 import { ApiError } from '../api.js';
@@ -138,6 +138,11 @@ export function AdminPage() {
   // The browser run's account: the Marketing tab only.
   const runOnly = me?.role === 'run';
   const tabs = runOnly ? TABS.filter((t) => t.id === 'marketing') : TABS;
+  // It sees Marketing wherever it lands, so the address says so too.
+  useLayoutEffect(() => {
+    if (runOnly && !/^\/admin\/marketing\/?$/.test(location.pathname))
+      history.replaceState(null, '', '/admin/marketing');
+  }, [runOnly]);
   const groups = GROUPS.filter((g) => tabs.some((t) => t.group === g));
   // Keep the open tab in view in the tab bar (it scrolls sideways when the tabs don't fit).
   const showNav = signedIn || local;

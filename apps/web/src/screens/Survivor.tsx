@@ -319,8 +319,8 @@ function RoundRace({
   // No race card in a run: the straight already briefed the round (Brief or Between), so the
   // race starts as soon as it has loaded. Started once; if it hasn't gone (an error, a slow load), a button does it.
   const phase = game.state?.phase;
-  // Start and finish pings, one per round's race (docs/admin-tracking-spec.md T3).
-  useRaceTracking('gauntlet', phase);
+  // Start, call and finish pings, one per round's race (docs/admin-tracking-spec.md T3).
+  useRaceTracking('gauntlet', phase, game.state?.resolved?.length);
   const startRef = useRef(game.start);
   startRef.current = game.start;
   const started = useRef(false);
