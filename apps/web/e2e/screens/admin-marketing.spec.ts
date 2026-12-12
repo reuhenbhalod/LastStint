@@ -641,6 +641,11 @@ test('add contact: problems first, then saved; the contacts list shows IDs and C
     .fill('Why Ferrari lost Monaco\nThe undercut explained');
   await add.getByRole('button', { name: 'Add contact' }).click();
   await expect(add.getByText(/^Added Strat Nerd/)).toBeVisible();
+  // Listed now: its channel opens in a new tab.
+  const nerd = page.getByRole('link', { name: 'Strat Nerd' }).first();
+  await expect(nerd).toHaveAttribute('href', 'https://www.youtube.com/@stratnerd');
+  const [nerdTab] = await Promise.all([page.waitForEvent('popup'), nerd.click()]);
+  await nerdTab.close();
   expect(api.state.marketing.added?.[0]).toMatchObject({
     url: 'https://www.youtube.com/@stratnerd',
     name: 'Strat Nerd',

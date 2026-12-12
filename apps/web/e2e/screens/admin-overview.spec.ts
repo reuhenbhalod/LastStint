@@ -164,6 +164,8 @@ test('the recent players: filters, Show more, an account opened and closed', asy
   await expect(
     panel.getByText('Hidden from every leaderboard. They can still play.'),
   ).toBeVisible();
+  await panel.getByRole('button', { name: 'Show on leaderboards' }).click();
+  await expect(panel.getByText('Shown on the leaderboards again.')).toBeVisible();
   await panel.getByRole('button', { name: 'Close' }).click();
   await expect(panel).toHaveCount(0);
 });
