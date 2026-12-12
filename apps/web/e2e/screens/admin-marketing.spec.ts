@@ -684,6 +684,8 @@ test('the run’s own account: only the Marketing tab, no owner buttons', async 
   const nav = page.getByRole('navigation', { name: 'Admin' });
   await expect(nav.getByRole('link')).toHaveCount(1);
   await expect(nav.getByRole('link', { name: 'Marketing' })).toBeVisible();
+  // The address follows: Marketing is all it sees.
+  await expect(page).toHaveURL(/\/admin\/marketing$/);
   await expect(page.getByRole('heading', { name: 'Marketing', level: 1 })).toBeVisible();
   const x = card(page, 'X post to @LastStint');
   await expect(x).toBeVisible();
@@ -731,6 +733,12 @@ test('the rest of the forms and lists: contact filter and fields, a link post ra
   await add.getByLabel('Notes (optional)').fill('Found through search.');
   await add.getByRole('button', { name: 'Add contact' }).click();
   await expect(add.getByText(/^Added Pit Wall Pod/)).toBeVisible();
+  // The new contact is listed: its channel opens, and its email can be filled in.
+  await popup(
+    page.getByRole('link', { name: 'Pit Wall Pod' }).first(),
+    'https://www.youtube.com/@pitwallpod',
+  );
+  await page.getByRole('textbox', { name: 'Email for Pit Wall Pod' }).fill('pod@pitwall.test');
   expect(api.state.marketing.added?.at(-1)).toMatchObject({
     name: 'Pit Wall Pod',
     focus: 'Race strategy breakdowns',
